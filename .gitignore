@@ -5,3 +5,8 @@ build/
 *.apk
 *.aab
 *.jks
+
+# Local adapters and their build outputs stay outside the public project.
+/plugins/
+*.apk.idsig
+*.p12

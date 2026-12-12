@@ -117,6 +117,8 @@ public org.json.JSONObject call(String name, org.json.JSONObject args)
 
 ## 构建与测试
 
+本体只构建 `:app` 模块。应用适配插件在本机 `plugins/` 目录独立开发、测试和构建。Git 忽略整个目录，公开源码包和本体 APK 均不包含这些插件。
+
 使用 JDK 21、Gradle 8.10.2、Android SDK 36 和 Build Tools 35.0.0。设置 ANDROID_HOME，另将 JSON_JAR 指向 org.json:json:20250107 的 JAR。
 
 ```sh
