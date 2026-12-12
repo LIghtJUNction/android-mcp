@@ -18,6 +18,10 @@ public final class ControlProvider extends ContentProvider {
         try {
             Bundle result = new Bundle();
             JSONObject data = new JSONObject(arg);
+            if ("plugins".equals(method)) {
+                result.putString("state", io.github.lightjunction.androidmcp.core.PluginStore.dispatch(getContext(), data).toString());
+                return result;
+            }
             if ("oauth-request".equals(method) || "oauth-consume".equals(method)) {
                 result.putString("state", PhoneConsent.dispatch(method, data)
                         .put("appearance",io.github.lightjunction.androidmcp.core.Ui.of(getContext()).resolved()).toString());

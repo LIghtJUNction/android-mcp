@@ -35,7 +35,16 @@ final class Router implements Handler {
         }
     }
 
-    public JSONArray tools() { return catalog; }
+    PluginManager plugins;
+
+    public JSONArray tools() throws Exception {
+        if (plugins == null) return catalog;
+        JSONArray all = new JSONArray();
+        for (int i=0; i<catalog.length(); i++) all.put(catalog.get(i));
+        for (Router child : plugins.active().values())
+            for (int i=0; i<child.catalog.length(); i++) all.put(child.catalog.get(i));
+        return all;
+    }
 
     // Group membership comes from registration. For example, android_background is
     // a separate group even though its tool names also start with "android_".
@@ -47,11 +56,37 @@ final class Router implements Handler {
                 return Router.this.call(group, name, args);
             }
         }));
+        if (plugins != null) {
+            plugins.active().forEach((key, child) -> result.put(key, new Handler() {
+                public JSONArray tools() {
+                    return plugins.active().get(key) == child ? child.catalog : new JSONArray();
+                }
+                public JSONObject call(String name, JSONObject args) throws Exception {
+                    return extension(key, child, name, args);
+                }
+            }));
+        }
         return result;
     }
 
     public JSONObject call(String name, JSONObject args) throws Exception {
+        if (plugins != null && name.startsWith("ext_")) {
+            int end = name.indexOf('_',4);
+            if (end > 4) {
+                String key = name.substring(0,end);
+                return extension(key, plugins.active().get(key), name, args);
+            }
+        }
         return call(null, name, args);
+    }
+
+    private JSONObject extension(String key, Router child, String name, JSONObject args) throws Exception {
+        if (child == null || !child.routes.containsKey(name)) throw new IllegalArgumentException("Unknown plugin tool");
+        try {
+            observer.accept(name,args);
+            if (plugins.active().get(key) != child) throw new IllegalStateException("Plugin changed");
+            return child.routes.get(name).target.invoke(name,args);
+        } finally { Takeover.clear(); }
     }
 
     private JSONObject call(String group, String name, JSONObject args) throws Exception {

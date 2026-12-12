@@ -11,7 +11,7 @@ import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Only the shell operator can enable code. MCP requests cannot change this list. */
+/** Load an exact version approved by the phone or the startup operator. */
 final class Plugins {
     record Spec(String pkg, String digest, String group) {
         static Spec parse(String value) {
@@ -34,23 +34,19 @@ final class Plugins {
         return hex.toString();
     }
 
-    static void load(Context shell, Context system, String[] args, Router router) throws Exception {
-        Set<String> groups = new HashSet<>();
-        for (String arg : args) {
-            if (!arg.startsWith("--plugin=")) continue;
-            Spec spec = Spec.parse(arg.substring("--plugin=".length()));
-            if (!groups.add(spec.group)) throw new IllegalArgumentException("Duplicate group");
-            ApplicationInfo info = shell.getPackageManager().getApplicationInfo(spec.pkg, 0);
-            if (!info.enabled || info.splitSourceDirs != null && info.splitSourceDirs.length != 0
-                    || !spec.digest.equals(digest(info.sourceDir)))
-                throw new SecurityException("Disabled, split or untrusted plugin");
-            ClassLoader loader = new PathClassLoader(info.sourceDir, Plugins.class.getClassLoader());
-            Class<?> type = loader.loadClass(spec.pkg + ".McpPlugin");
-            if (type.getClassLoader() != loader) throw new SecurityException("Invalid plugin origin");
-            Object adapter = type.getConstructor(Context.class, Context.class, String.class)
-                    .newInstance(shell, system, spec.group);
-            register(router, spec.group, adapter);
-        }
+    static Router open(Context shell, Context system, Spec spec) throws Exception {
+        Router router = new Router();
+        ApplicationInfo info = shell.getPackageManager().getApplicationInfo(spec.pkg, 0);
+        if (!info.enabled || info.splitSourceDirs != null && info.splitSourceDirs.length != 0
+                || !spec.digest.equals(digest(info.sourceDir)))
+            throw new SecurityException("Disabled, split or untrusted plugin");
+        ClassLoader loader = new PathClassLoader(info.sourceDir, Plugins.class.getClassLoader());
+        Class<?> type = loader.loadClass(spec.pkg + ".McpPlugin");
+        if (type.getClassLoader() != loader) throw new SecurityException("Invalid plugin origin");
+        Object adapter = type.getConstructor(Context.class, Context.class, String.class)
+                .newInstance(shell, system, spec.group);
+        register(router, spec.group, adapter);
+        return router;
     }
 
     static void register(Router router, String group, Object adapter) throws Exception {

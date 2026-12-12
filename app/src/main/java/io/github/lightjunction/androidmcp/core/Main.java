@@ -31,7 +31,9 @@ public final class Main {
         });
         router.add("accessibility", AccessTools.catalog(), control::accessibility);
         try {
-            Plugins.load(shell, system, args, router);
+            PluginManager manager = new PluginManager(shell, system, args);
+            router.plugins = manager;
+            router.add("plugin", manager.tools(), manager::call);
         } catch (Exception | LinkageError failure) {
             System.err.println("Plugin startup failed: " + failure.getClass().getSimpleName()
                     + ". Check the installed APK, digest, group and API version.");

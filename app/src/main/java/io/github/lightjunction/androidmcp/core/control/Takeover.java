@@ -126,7 +126,7 @@ public final class Takeover implements Rpc.Handler {
 
     public void begin(String name, JSONObject params) throws Exception {
         clear();
-        if (name.startsWith("takeover_") || name.equals("accessibility_status")) return;
+        if (name.startsWith("takeover_") || name.equals("accessibility_status") || name.equals("plugin_list")) return;
         if (name.startsWith("accessibility_")) {
             String command = name.substring("accessibility_".length());
             AccessTools.validate(command, params);

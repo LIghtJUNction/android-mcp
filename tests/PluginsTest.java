@@ -29,6 +29,14 @@ public class PluginsTest {
             reject(() -> Plugins.Spec.parse("example.module:" + hash + ":a_b"));
             reject(() -> Plugins.Spec.parse("example.module:bad:demo"));
         } finally { Files.delete(path); }
+        JSONObject approved = new JSONObject().put("package","demo.adapter").put("versionCode",2)
+                .put("group","demo").put("sha256","first");
+        PluginStore.validate(null,approved);
+        PluginStore.validate(approved,new JSONObject(approved.toString()).put("versionCode",3).put("sha256","second"));
+        reject(() -> PluginStore.validate(approved,new JSONObject(approved.toString()).put("versionCode",1)));
+        reject(() -> PluginStore.validate(approved,new JSONObject(approved.toString()).put("sha256","second")));
+        reject(() -> PluginStore.validate(approved,new JSONObject(approved.toString()).put("package","demo.other")));
+        reject(() -> PluginStore.validate(null,new JSONObject(approved.toString()).put("group","../demo")));
         Router router = new Router();
         Plugins.register(router,"demo",new Echo());
         Plugins.register(router,"second",new Echo());

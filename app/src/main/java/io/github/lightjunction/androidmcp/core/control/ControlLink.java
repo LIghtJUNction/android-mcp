@@ -12,11 +12,11 @@ import org.json.JSONObject;
 
 /** app_process runs as shell, although its system context reports "android".
  * Use the platform content command's shell attribution and release each handle. */
-final class ControlLink {
+public final class ControlLink {
     private static final String AUTHORITY = "io.github.lightjunction.androidmcp.core.control";
     private static final String PACKAGE = "com.android.shell";
 
-    static JSONObject call(String method,String data) throws Exception {
+    public static JSONObject call(String method,String data) throws Exception {
         if (Process.myUid() != 2000) throw new SecurityException("需要 Android shell");
         if (Build.VERSION.SDK_INT < 31) return legacy(method,data);
         return new JSONObject(exchange(method,data).getString("state"));
