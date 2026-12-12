@@ -27,6 +27,10 @@ public final class ControlProvider extends ContentProvider {
                         .put("appearance",io.github.lightjunction.androidmcp.core.Ui.of(getContext()).resolved()).toString());
                 return result;
             }
+            if ("guide".equals(method)) {
+                result.putString("state",GuideController.dispatch(data).toString());
+                return result;
+            }
             if ("access".equals(method)) {
                 result.putString("state", AccessGate.dispatch(getContext(), data).toString());
                 return result;

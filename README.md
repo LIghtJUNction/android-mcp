@@ -45,6 +45,34 @@ Android 12 及以上设备安装框架后，就能读取已授权应用的前台
 </tr>
 </table>
 
+## 主屏引导与问答
+
+在已解锁的 Android 12 或更高版本手机上开启 Android MCP 无障碍服务和操作状态通知。调用 `guide_status` 检查 `ready`、`width`、`height` 和 `waiting`。这些工具只显示在主屏，不切换副屏。手动接管时暂停引导。使用标准输入输出时保持同一个服务进程，HTTP 可使用主端点或 `/mcp/guide`。
+
+坐标从左上角 `(0,0)` 到右下角 `(1,1)`。例如，把像素坐标除以主屏宽高即可得到 `x` 和 `y`。图案和短提示不拦截触摸。每次显示至少间隔 3 秒，每分钟最多 15 次。显示时长 `durationMs` 默认 10000，可设为 1000 至 30000。
+
+| 工具 | 用法 |
+| --- | --- |
+| `guide_draw` | `points` 是 2 至 128 个 `{"x":0.2,"y":0.4}` 组成的折线。画矩形或椭圆时，设 `shape` 为 `rect` 或 `ellipse`，只传两个对角点。 |
+| `guide_arrow` | 从 `x,y` 指向 `toX,toY`。 |
+| `guide_spotlight` | 聚焦 `x,y`，其余位置变暗。半径 `radius` 默认是短边的 0.15 倍。前三种工具都可指定 `color`，如 `#FF814A`。最多叠加 8 个标记。 |
+| `guide_zoom` | 以 `x,y` 为中心临时放大 1.5 至 4 倍，默认 2 倍。使用系统放大功能，不采集截图。放大前清除已有标记，用户正在放大时跳过。 |
+| `guide_notify` | 用 `message` 显示一条短提示，无需回复。 |
+| `guide_clear` | 清除标记、提示和本次临时放大。已显示的问题仍可回答。 |
+| `guide_ask` | 用 `question` 提问，用户最多回复 500 字。 |
+| `guide_choose` | 用 `question` 和 2 至 8 个不同的 `options` 提问。默认单选，`multiple: true` 开启多选。用户选择后点提交。 |
+| `guide_result`、`guide_cancel` | 按提问返回的 `id` 查询结果或撤回待答问题。 |
+
+例如，先调用 `guide_choose`，将返回的 `id` 原样传给 `guide_result`。
+
+```json
+{"question":"下一步看什么？","options":["日志","设置","先停一下"],"timeoutMs":90000}
+```
+
+一次只能提一个问题，默认等待 90 秒，可将 `timeoutMs` 设为 10000 至 180000。返回 `pending` 时建议至少等 3 秒再查。只有 `answered` 含回复。文字答复在 `text`，选择题返回 `choices` 和从 0 开始的 `indices`。取消返回 `cancelled`，超时返回 `expired`。回复不改变控制权，也不代替提交或发布所需的确认。
+
+手机端只在内存里保留最近 8 条结果，每条最多 2 分钟。熄屏、接管或无障碍服务断开时清除引导和答复。不要索取密码、验证码等敏感信息。
+
 ## 从手机连接
 
 1. 下载 [Release](https://github.com/LIghtJUNction/android-mcp/releases/latest) 中的 APK 和 SHA256SUMS，在同一目录运行以下命令。

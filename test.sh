@@ -16,3 +16,4 @@ javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" $(find app/src/main/java 
 for test in PluginsTest control.AccessToolsTest control.PreviewSizeTest control.FocusedWindowTest control.StandbyTimerTest access.AccessRevisionTest; do
     java -cp "$out:$cp" "io.github.lightjunction.androidmcp.core.$test"
 done
+java -cp "$out:$cp" io.github.lightjunction.androidmcp.core.control.GuideTest

@@ -126,7 +126,7 @@ public final class Takeover implements Rpc.Handler {
 
     public void begin(String name, JSONObject params) throws Exception {
         clear();
-        if (name.startsWith("takeover_") || name.equals("accessibility_status") || name.equals("plugin_list")) return;
+        if (name.startsWith("guide_") || name.startsWith("takeover_") || name.equals("accessibility_status") || name.equals("plugin_list")) return;
         if (name.startsWith("accessibility_")) {
             String command = name.substring("accessibility_".length());
             AccessTools.validate(command, params);
@@ -160,6 +160,17 @@ public final class Takeover implements Rpc.Handler {
             default -> throw new IllegalArgumentException("未知无障碍操作");
         };
         return app(pkg) + " · 无障碍" + action;
+    }
+
+    public JSONObject guide(String name, JSONObject args) throws Exception {
+        GuideTools.validate(name,args);
+        JSONObject state = status();
+        if (!name.equals("status")) validate(state);
+        JSONObject result = rpc("guide",new JSONObject().put("name",name).put("args",args)
+                .put("epoch",state.getLong("epoch")));
+        if (result.has("guideError")) throw new IllegalStateException(result.getString("guideError"));
+        if (!name.equals("status")) check();
+        return result;
     }
 
     public JSONObject accessibility(String name, JSONObject args) throws Exception {

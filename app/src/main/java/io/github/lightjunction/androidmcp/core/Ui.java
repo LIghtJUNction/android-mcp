@@ -145,6 +145,7 @@ public final class Ui {
             case "打开应用" -> t(action,"開啟應用程式","Opening app");
             case "返回" -> t(action,"返回","Going back");
             case "提交任务" -> t(action,"提交工作","Submitting");
+            case "屏幕引导" -> t(action,"螢幕引導","Screen guidance");
             case "执行操作" -> t(action,"執行操作","Working");
             case "后台操作" -> t(action,"背景操作","Working in background");
             case "副屏" -> t(action,"副螢幕","Secondary display");

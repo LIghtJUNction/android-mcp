@@ -1,4 +1,4 @@
 <resources>
     <string name="access_label">Android MCP 前景控制</string>
-    <string name="access_description">允許助理讀取已啟用應用程式的前景畫面，點按、輸入、捲動和返回。在 Android MCP 的「無障礙」中設定應用範圍。開啟「允許 MCP 管理」後，已授權的用戶端也能更改所有可選應用程式的開關。可隨時透過通知接管，或在系統設定中關閉服務。</string>
+    <string name="access_description">允許助理讀取已啟用應用程式的前景畫面，點按、輸入、捲動和返回。助理還可以暫時標記和放大主螢幕、顯示提示並向你提問。在 Android MCP 的「無障礙」中設定應用範圍。開啟「允許 MCP 管理」後，已授權的用戶端也能更改所有可選應用程式的開關。可隨時透過通知接管，或在系統設定中關閉服務。</string>
 </resources>

@@ -169,6 +169,7 @@ final class ControlStore {
                 throw new IllegalStateException("无法保存控制状态");
         } catch (JSONException e) { throw new IllegalStateException(e); }
         rooms.sync(state);
+        GuideController.changed(state);
         ControlNotice.render(c,read(c));
     }
 
@@ -197,6 +198,35 @@ final class ControlStore {
         if (!DeviceState.interactive(c)) return;
         ControlState state = load(c);
         if (state.local(false,epoch,SystemClock.elapsedRealtime())) save(c,state);
+    }
+
+    private static final String GUIDE = "Android MCP · 屏幕引导";
+
+    static synchronized void checkGuide(Context c, String owner, long epoch, int ttl) {
+        ControlState state = load(c);
+        state.check(epoch);
+        if (owner.isBlank() || (state.until > 0 && !owner.equals(state.owner)))
+            throw new IllegalStateException("请在当前控制会话使用引导");
+        // Do not replace another operation, unpin a preview or extend a virtual display.
+        if (ttl <= 0 || state.screens().length != 0 || state.until > 0 && !GUIDE.equals(state.label)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (state.until >= now+ttl) return;
+        try {
+            JSONObject activity = new JSONObject().put("owner",owner).put("epoch",epoch)
+                    .put("label",GUIDE).put("displayId",-1).put("ttl",ttl);
+            if (state.update("activity",activity,now)) save(c,state);
+        } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+    }
+
+    static synchronized void endGuide(Context c, String owner, long epoch) {
+        ControlState state = load(c);
+        if (state.epoch != epoch || !state.owner.equals(owner) || !GUIDE.equals(state.label)
+                || !ControlState.AUTO.equals(state.mode) || state.screens().length != 0) return;
+        try {
+            JSONObject end = new JSONObject().put("owner",owner).put("epoch",epoch)
+                    .put("label","").put("displayId",-1).put("ttl",0);
+            if (state.update("activity",end,SystemClock.elapsedRealtime())) save(c,state);
+        } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
     }
 
     static synchronized void checkAccess(Context c, String owner, long epoch, String label) {

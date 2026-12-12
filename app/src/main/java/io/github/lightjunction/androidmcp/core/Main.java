@@ -1,6 +1,7 @@
 package io.github.lightjunction.androidmcp.core;
 
 import io.github.lightjunction.androidmcp.core.control.AccessTools;
+import io.github.lightjunction.androidmcp.core.control.GuideTools;
 import io.github.lightjunction.androidmcp.core.control.Takeover;
 import android.content.Context;
 import android.os.*;
@@ -24,6 +25,7 @@ public final class Main {
         Router router = new Router();
         Takeover control = new Takeover(shell);
         router.add("takeover",control.tools(),control::call);
+        router.add("guide",GuideTools.catalog(),control::guide);
         ScreenLease lease = new ScreenLease(shell);
         router.onToolCall((name, params) -> {
             control.begin(name,params);

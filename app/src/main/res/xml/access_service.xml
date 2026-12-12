@@ -2,4 +2,5 @@
     android:description="@string/access_description"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canControlMagnification="true"
     android:canRetrieveWindowContent="true" />

@@ -1,6 +1,7 @@
 package io.github.lightjunction.androidmcp.core.access;
 
 import android.accessibilityservice.AccessibilityService;
+import io.github.lightjunction.androidmcp.core.control.GuideController;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -28,12 +29,20 @@ public final class AccessService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
-        if (Build.VERSION.SDK_INT >= 31) instance = this;
+        if (Build.VERSION.SDK_INT >= 31) {
+            instance = this;
+            GuideController.attach(this);
+        }
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent ignored) {}
-    @Override public void onInterrupt() { interrupted++; ticket.clear(); }
+    @Override public void onInterrupt() {
+        interrupted++;
+        ticket.clear();
+        GuideController.interrupt(this);
+    }
     private void disconnect() {
+        GuideController.disconnect(this);
         if (instance == this) instance = null;
         onInterrupt();
     }
