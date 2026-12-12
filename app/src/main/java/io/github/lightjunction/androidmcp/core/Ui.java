@@ -1,0 +1,170 @@
+package io.github.lightjunction.androidmcp.core;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import java.util.Locale;
+
+/** Immutable, local to a view tree. Never overrides the locale or theme of a host app. */
+public final class Ui {
+    public static final String KEY = "appearance";
+    public final String localeChoice, themeChoice, language;
+    public final boolean dark;
+    public final int paper, ink, muted, accent, field, dim, matched, error, ripple, track;
+    private final Locale locale;
+
+    private Ui(String lang, String mode, Locale device, boolean night) {
+        localeChoice = switch (lang) {
+            case "zh-Hans", "zh-Hant", "en" -> lang;
+            default -> "system";
+        };
+        themeChoice = switch (mode) {
+            case "dark", "light" -> mode;
+            default -> "system";
+        };
+        language = localeChoice.equals("system") ? languageOf(device) : localeChoice;
+        locale = Locale.forLanguageTag(language);
+        dark = themeChoice.equals("system") ? night : themeChoice.equals("dark");
+        paper = dark ? 0xff100e0d : 0xfffffaf5;
+        ink = dark ? 0xfffff5eb : 0xff231c19;
+        muted = dark ? 0xffbcb1a9 : 0xff6a5c55;
+        accent = dark ? 0xffff895d : 0xffae3a12;
+        field = dark ? 0xff251f1d : 0xfff0e8df;
+        dim = dark ? 0xff907f77 : 0xff85756c;
+        matched = dark ? 0xff532b1a : 0xffffdec9;
+        error = dark ? 0xffffa58b : 0xff992a17;
+        ripple = dark ? 0x38ffdfc5 : 0x24a53c1a;
+        track = dark ? 0xff605650 : 0xffb8a79d;
+    }
+
+    private static String languageOf(Locale device) {
+        if (!"zh".equals(device.getLanguage())) return "en";
+        return switch (device.getScript()) {
+            case "Hant" -> "zh-Hant";
+            case "Hans" -> "zh-Hans";
+            default -> switch (device.getCountry()) {
+                case "TW","MO","HK" -> "zh-Hant";
+                default -> "zh-Hans";
+            };
+        };
+    }
+
+    public static Ui resolve(String saved, Locale device, boolean night) {
+        int split = saved.indexOf('/');
+        if (split <= 0 || split != saved.lastIndexOf('/')) return new Ui("system","system",device,night);
+        return new Ui(saved.substring(0,split),saved.substring(split+1),device,night);
+    }
+
+    public static String encode(String lang, String theme) { return lang + "/" + theme; }
+    public String resolved() { return encode(language,dark ? "dark" : "light"); }
+
+    public static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("presentation",Context.MODE_PRIVATE);
+    }
+
+    public static Ui of(Context c) {
+        return preview(c,prefs(c).getString(KEY,""));
+    }
+
+    public static Ui preview(Context c,String saved) {
+        Configuration config = c.getResources().getConfiguration();
+        Locale device = config.getLocales().isEmpty() ? Locale.getDefault() : config.getLocales().get(0);
+        return resolve(saved,device,(config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    public void save(Context context) {
+        prefs(context).edit().putString(KEY,encode(localeChoice,themeChoice)).apply();
+    }
+
+    public int dialogTheme() {
+        return dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
+    }
+
+    public void apply(Activity activity) {
+        int theme = activity.getResources().getIdentifier(dark ? "ControlDarkTheme" : "ControlLightTheme",
+                "style",activity.getPackageName());
+        if (theme != 0) activity.setTheme(theme);
+        apply(activity.getWindow());
+    }
+
+    public void apply(Window window) {
+        window.setBackgroundDrawable(new ColorDrawable(paper));
+        window.setStatusBarColor(paper);
+        window.setNavigationBarColor(paper);
+        // PhoneWindow.getInsetsController() assumes the decor is already installed.
+        View root = window.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : bars,bars);
+        } else {
+            int bars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int current = root.getSystemUiVisibility();
+            root.setSystemUiVisibility(dark ? current & ~bars : current | bars);
+        }
+    }
+
+    public String t(String simplified,String traditional,String english,Object... args) {
+        String pattern = switch (language) {
+            case "zh-Hans" -> simplified;
+            case "zh-Hant" -> traditional;
+            default -> english;
+        };
+        return args.length == 0 ? pattern : String.format(locale,pattern,args);
+    }
+
+    // These values are persisted by older controllers and are also used by the
+    // access grant check. Translate only for display, never mutate the wire data.
+    public String app(String name) {
+        return switch (name) {
+            case "无障碍" -> t(name,"無障礙","Accessibility");
+            default -> name;
+        };
+    }
+
+    public String operation(String label) {
+        int split = label.indexOf(" · ");
+        if (split < 1) return label;
+        String action = label.substring(split+3);
+        boolean accessible = action.startsWith("无障碍");
+        if (accessible) action = action.substring(3);
+        String text = switch (action) {
+            case "查看页面" -> t(action,"檢視頁面","Viewing page");
+            case "编辑内容" -> t(action,"編輯內容","Editing");
+            case "滚动页面" -> t(action,"捲動頁面","Scrolling");
+            case "点击控件" -> t(action,"點按控制項","Tapping");
+            case "打开应用" -> t(action,"開啟應用程式","Opening app");
+            case "返回" -> t(action,"返回","Going back");
+            case "提交任务" -> t(action,"提交工作","Submitting");
+            case "执行操作" -> t(action,"執行操作","Working");
+            case "后台操作" -> t(action,"背景操作","Working in background");
+            case "副屏" -> t(action,"副螢幕","Secondary display");
+            case "查看应用范围" -> t(action,"檢視應用範圍","Viewing app access");
+            case "管理应用范围" -> t(action,"管理應用範圍","Managing app access");
+            default -> null;
+        };
+        if (text == null) return label;
+        return app(label.substring(0,split)) + " · " + (accessible ? t("无障碍","無障礙","Accessibility · ") : "") + text;
+    }
+
+    public String detail(String value) {
+        if (value == null || value.isEmpty() || "zh-Hans".equals(language)) return value;
+        return switch (value) {
+            case "自动操作已暂停" -> t(value,"自動操作已暫停","Automation paused");
+            case "正在将副屏移到手机" -> t(value,"正在將副螢幕移到手機","Moving the app to your phone");
+            case "页面已移到手机" -> t(value,"頁面已移到手機","App moved to your phone");
+            case "自动操作已暂停。未能确认页面转移，请手动打开应用。","操作已暂停，未能转移页面，请手动打开应用" ->
+                    t(value,"操作已暫停。請手動開啟應用程式。","Automation paused. Open the app manually.");
+            default -> value;
+        };
+    }
+}

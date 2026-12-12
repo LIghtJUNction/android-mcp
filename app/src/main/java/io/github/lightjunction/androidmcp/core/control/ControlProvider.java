@@ -1,0 +1,42 @@
+package io.github.lightjunction.androidmcp.core.control;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Bundle;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Explicit shell-only RPC. No public URI reads, writes or remote resume operation. */
+public final class ControlProvider extends ContentProvider {
+    @Override public boolean onCreate() { return true; }
+    @Override public Bundle call(String method, String arg, Bundle extras) {
+        if (Binder.getCallingUid() != 2000) throw new SecurityException("仅限 Android shell");
+        long identity = Binder.clearCallingIdentity();
+        try {
+            Bundle result = new Bundle();
+            JSONObject data = new JSONObject(arg);
+            if ("oauth-request".equals(method) || "oauth-consume".equals(method)) {
+                result.putString("state", PhoneConsent.dispatch(method, data)
+                        .put("appearance",io.github.lightjunction.androidmcp.core.Ui.of(getContext()).resolved()).toString());
+                return result;
+            }
+            if ("access".equals(method)) {
+                result.putString("state", AccessGate.dispatch(getContext(), data).toString());
+                return result;
+            }
+            JSONObject state = "poll".equals(method) ? ControlStore.poll(getContext(),data,result)
+                    : ControlStore.call(getContext(),method,data);
+            result.putString("state",state.toString());
+            return result;
+        } catch (JSONException e) { throw new IllegalArgumentException("控制请求格式无效",e); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+    @Override public Cursor query(Uri u,String[] p,String s,String[] a,String sort) { throw new UnsupportedOperationException(); }
+    @Override public String getType(Uri uri) { return null; }
+    @Override public Uri insert(Uri u,ContentValues v) { throw new UnsupportedOperationException(); }
+    @Override public int update(Uri u,ContentValues v,String s,String[] a) { throw new UnsupportedOperationException(); }
+    @Override public int delete(Uri u,String s,String[] a) { throw new UnsupportedOperationException(); }
+}
