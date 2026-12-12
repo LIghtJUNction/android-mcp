@@ -1,53 +1,45 @@
 # Android MCP
 
-让 MCP 客户端在 Android 12 及以上设备上读页面、点控件、输入文字、滚动和返回。你在手机上选择允许操作的应用，也可以随时接管。
+Android MCP 把手机上的操作开放为 MCP 工具。你可以在手机上安装插件、确认授权，随时停用不再需要的工具。需要自己操作时，点「立即接管」暂停助手，只有你能从手机端交还控制权。
 
-[![Android MCP 在授权的清单应用中勾选「带伞」，点击查看完整宣传片](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/hero.gif)](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/android-mcp.mp4)
+<p align="center">
+  <a href="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-1080p.mp4"><img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-overview.gif" width="100%" alt="Android MCP 控制页，点击下载 48 秒完整演示"></a>
+</p>
 
-**[完整宣传片 · 36 秒 · MP4](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/android-mcp.mp4)**　·　[下载 APK](https://github.com/LIghtJUNction/android-mcp/releases/latest)　·　[连接手机](#从手机连接)　·　[插件接口](#插件-api-v1)
+**[完整演示 · 48 秒 · 1080p60](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-1080p.mp4)**　·　[下载 APK](https://github.com/LIghtJUNction/android-mcp/releases/latest)　·　[连接手机](#从手机连接)　·　[插件管理](#插件管理)　·　[插件 API](#插件-api-v1)
 
-视频和动图用虚构的清单应用演示操作流程，界面为动画示意。通用功能无需插件。仓库和发行包只提供开源框架，具体应用的适配插件闭源，需单独安装和授权。MIT 许可仅覆盖本仓库代码。
+Android 12 及以上设备安装框架后，就能读取已授权应用的前台页面、点击控件、输入文字、滚动和返回。通用框架以 MIT 许可开源。具体应用的适配插件闭源，需单独安装和授权。
 
-## 一次点击是怎么完成的
+## 从安装插件到接管手机
 
-假设你对助手说「帮我勾选出门清单里的带伞」。客户端需要先确认能操作哪个应用，再从当前页面找出对应控件。
+下面用 **Echo** 演示一次完整调用。它是为这次演示编译的测试插件，只提供一个返回 `pong` 的工具，发行包不含 Echo。画面采自运行 Android MCP 1.1.0 的 Android 13 模拟器，剪去了部分等待时间。圆圈标出点击位置，工具名和返回值取自这次测试。
 
-### 只授权清单
-
-在手机的无障碍设置中启用服务，在 Android MCP 中只勾选清单应用。把清单切到前台。客户端可用 `accessibility_status` 检查服务连接和授权应用数量。
-
-![只打开清单应用的开关，相册和地图保持关闭](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/scope.gif)
-
-### 从页面找到控件
-
-调用 `accessibility_screen`，传入前台应用的包名。返回的 `nodes` 包含控件文字、索引和可用操作。找到「带伞」后，先检查它是否已经勾选，避免再次点击把它取消。
-
-![扫描清单，在这一版页面中找到索引为 4 的带伞控件](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/read.gif)
-
-### 点击一次，再确认结果
-
-把同一次读取拿到的 `revision` 和 `index` 传给 `accessibility_click`。页面变化、版本过期或版本已被使用时，重新读取并核对目标。点击后再读一次，检查 `checked` 是否为 `true`。
-
-![点击带伞，完成数量从一项变为两项](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/click.gif)
-
-<details>
-<summary>查看 MCP 请求示例</summary>
-
-以下每行是一条独立请求。将示例包名换成已授权应用的实际包名。收到第一条响应后，用返回的页面版本和目标索引替换第二条中的示例值。
-
-```jsonl
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"accessibility_screen","arguments":{"package":"org.example.checklist"}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"accessibility_click","arguments":{"package":"org.example.checklist","revision":"<revision>","index":4}}}
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"accessibility_screen","arguments":{"package":"org.example.checklist"}}}
-```
-
-</details>
-
-### 随时接管
-
-你可以直接在手机上暂停自动操作。开启接管请求通知后，客户端也可以通过 `takeover_request` 请你处理需要人工判断的步骤。客户端用 `takeover_status` 查询状态，等你在手机上交还控制权后再读取页面。交还控制权不代表同意提交。
-
-![手机端接管后自动操作暂停，用户可以选择交还控制权](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.0.0/takeover.gif)
+<table>
+<tr>
+<td width="50%" valign="top" align="center">
+<strong>安装 APK</strong><br><br>
+<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-install.gif" width="320" alt="在插件管理中选择 Echo.apk，在 Android 安装框确认"><br>
+<p align="left">从「插件管理」选择 APK，在系统安装框确认。已安装的插件可以直接添加。</p>
+</td>
+<td width="50%" valign="top" align="center">
+<strong>核对并授权</strong><br><br>
+<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-trust.gif" width="320" alt="检查 org.example.echo 和工具组 echo，核对版本与 SHA-256 后信任并启用"><br>
+<p align="left">核对包名、工具组、版本和 SHA-256。插件以 Android shell 权限运行，只信任来源可靠的 APK。</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top" align="center">
+<strong>从 MCP 启停工具</strong><br><br>
+<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-toggle.gif" width="320" alt="禁用后工具从目录消失，重新启用后调用 ext_echo_ping 返回 pong"><br>
+<p align="left">禁用后，<code>ext_echo_ping</code> 从工具目录消失。再次启用并刷新目录，调用结果为 <code>pong</code>。</p>
+</td>
+<td width="50%" valign="top" align="center">
+<strong>在手机上接管</strong><br><br>
+<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-takeover.gif" width="320" alt="从立即接管到你已接管，点交还给助手并确认后回到等待任务"><br>
+<p align="left">点「立即接管」暂停助手。处理完后点「交还给助手」，再点「确认交还」。发送或发布仍需单独确认。</p>
+</td>
+</tr>
+</table>
 
 ## 从手机连接
 
