@@ -31,6 +31,8 @@ public final class AccessService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         if (Build.VERSION.SDK_INT >= 31) {
+            interrupted++;
+            ticket.clear();
             instance = this;
             GuideController.attach(this);
         }
@@ -195,7 +197,11 @@ public final class AccessService extends AccessibilityService {
                 JSONObject result = page.screen(args);
                 if (!root.equals(active())) throw changed();
                 guard();
-                return result.put("revision", ticket.issue(hash, SystemClock.elapsedRealtime(), result.getJSONArray("nodes")));
+                synchronized (ticket) {
+                    // An interrupt or a reconnect can clear the ticket after guard() returns.
+                    live();
+                    return result.put("revision", ticket.issue(hash, SystemClock.elapsedRealtime(), result.getJSONArray("nodes")));
+                }
             }
             int index = "back".equals(name) ? -1 : page.index(args);
             ticket.consume(args.getString("revision"), hash, SystemClock.elapsedRealtime(), index);

@@ -101,7 +101,9 @@ public final class AccessTools {
         }
     }
 
-    private static String packageName(Object raw) {
+    public static final String APP_PATH = "/mcp/app/";
+
+    public static String packageName(Object raw) {
         if (!(raw instanceof String pkg) || pkg.length() > 255
                 || !pkg.matches("[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*)+")
                 || pkg.equals("io.github.lightjunction.androidmcp.core") || pkg.equals("com.android.shell"))

@@ -13,6 +13,7 @@ import android.view.*;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.*;
 import io.github.lightjunction.androidmcp.core.DeviceState;
+import io.github.lightjunction.androidmcp.core.McpServer;
 import io.github.lightjunction.androidmcp.core.Ui;
 import io.github.lightjunction.androidmcp.core.access.AccessService;
 import java.text.Collator;
@@ -85,6 +86,10 @@ public final class AccessSettings extends Activity {
             try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
             catch (ActivityNotFoundException e) { toast(ui.t("请在系统设置中搜索「无障碍」","請在系統設定中搜尋「無障礙」","Search for Accessibility in system settings.")); }
         });
+        TextView scope = label(header,ui.t("每个启用的应用都有独立的前台 MCP 地址。通过系统无障碍操作，无需 LSPosed。",
+                "每個啟用的應用都有獨立的前景 MCP 位址。透過系統無障礙操作，無需 LSPosed。",
+                "Each enabled app gets a foreground MCP URL. Uses Android accessibility without LSPosed."),13,ui.muted,false);
+        scope.setPadding(0,0,0,dp(14));
         LinearLayout grant = row(header);
         grant.setPadding(dp(16),dp(14),dp(10),dp(14));
         grant.setBackground(shape(ui.field,20));
@@ -338,7 +343,7 @@ public final class AccessSettings extends Activity {
 
     private final class AppRow extends LinearLayout {
         private final CheckBox box;
-        private final TextView name, id;
+        private final TextView name, id, copy;
         private final Switch active;
         private String pkg;
         AppRow() {
@@ -359,6 +364,15 @@ public final class AccessSettings extends Activity {
                 t.setEllipsize(TextUtils.TruncateAt.END);
                 t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             }
+            copy = button(this,ui.t("复制地址","複製位址","Copy URL"),ui.accent,v -> {
+                if (!local() || !ready || !AccessApps.enabled(AccessSettings.this).contains(pkg)) return;
+                String url = "http://127.0.0.1:" + McpServer.PORT + AccessTools.APP_PATH + pkg;
+                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Android MCP",url));
+                toast(ui.t("已复制地址，需启动本机 HTTP 服务并使用原令牌",
+                        "已複製位址，需啟動本機 HTTP 服務並使用原權杖",
+                        "URL copied. Start the local HTTP server and use its existing token."));
+            });
+            copy.setFilterTouchesWhenObscured(true);
             active = toggle(this);
             setOnClickListener(v -> box.performClick());
             box.setOnClickListener(v -> {
@@ -383,6 +397,8 @@ public final class AccessSettings extends Activity {
             active.setContentDescription(ui.t("%s 前台控制","%s 前景控制","%s foreground control",title));
             box.setChecked(checked);
             active.setChecked(AccessApps.enabled(AccessSettings.this).contains(pkg));
+            copy.setVisibility(active.isChecked() ? View.VISIBLE : View.GONE);
+            copy.setContentDescription(ui.t("复制 %s 的 MCP 地址","複製 %s 的 MCP 位址","Copy MCP URL for %s",title));
             box.jumpDrawablesToCurrentState();
             active.jumpDrawablesToCurrentState();
         }

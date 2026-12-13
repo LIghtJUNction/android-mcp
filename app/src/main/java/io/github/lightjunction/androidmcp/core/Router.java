@@ -36,6 +36,7 @@ final class Router implements Handler {
         }
     }
 
+    AppEndpoints apps;
     Supplier<Map<String, Router>> plugins;
     private Set<String> aliases = Set.of();
 
