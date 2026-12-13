@@ -19,6 +19,18 @@ public final class PluginEnvironment {
         scope=Set.copyOf(allowed);
         persistent=http;
     }
+    static boolean replaceScope(org.json.JSONArray list) throws org.json.JSONException {
+        TreeSet<String> next = new TreeSet<>();
+        for (int i=0; i<list.length(); i++) {
+            String pkg=list.getString(i);
+            if (!pkg.matches("[A-Za-z][A-Za-z0-9_]*([.][A-Za-z0-9_]+)+"))
+                throw new IllegalArgumentException("Invalid secondary app");
+            next.add(pkg);
+        }
+        if (scope.equals(next)) return false;
+        scope=Set.copyOf(next);
+        return true;
+    }
     public static Set<String> scope() { return scope; }
     public static boolean independent() { return independent; }
     public static boolean persistent() { return persistent; }

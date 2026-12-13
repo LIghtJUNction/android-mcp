@@ -71,7 +71,8 @@ public final class PluginStore {
                     JSONObject record = next.record();
                     if (!group.equals(record.getString("group"))) throw new IOException("Factory group mismatch");
                     if (record.getLong("versionCode") <= old.getLong("versionCode")) continue;
-                    if (!old.optString("configSchema","[]").equals(record.optString("configSchema","[]"))) continue;
+                    if (!old.optString("configSchema","[]").equals(record.optString("configSchema","[]"))
+                            && old.has("configSchema")) continue;
                     batch.add(next);
                     changed = true;
                 }
@@ -80,7 +81,12 @@ public final class PluginStore {
         }
     }
 
-    static boolean remote(Context c) { return prefs(c).getBoolean("_remote", true); }
+    // The integrated distribution owns all plugin settings on the phone.
+    static boolean localOnly(Context c) {
+        return KernelRoot.bundled(c) || KernelRoot.enabled(c);
+    }
+
+    static boolean remote(Context c) { return !localOnly(c) && prefs(c).getBoolean("_remote", true); }
     static synchronized void remote(Context c, boolean value) {
         save(prefs(c).edit().putBoolean("_remote", value));
     }
@@ -337,7 +343,12 @@ public final class PluginStore {
 
     public static synchronized JSONObject dispatch(Context c, JSONObject data) throws JSONException {
         String action = data.getString("action");
-        if ("snapshot".equals(action)) return snapshot(c);
+        if ("snapshot".equals(action)) {
+            JSONObject state = snapshot(c);
+            if (localOnly(c) || prefs(c).contains("_secondary_local"))
+                state.put("secondaryApps", io.github.lightjunction.androidmcp.core.control.SecondaryApps.allowed(c));
+            return state;
+        }
         if (!remote(c)) return new JSONObject().put("error","Plugin management disabled on phone");
         if ("enable".equals(action) || "disable".equals(action)) {
             try { return change(c,action,data.getString("group"),data.getLong("versionCode")); }

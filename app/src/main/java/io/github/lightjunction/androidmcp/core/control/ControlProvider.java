@@ -21,6 +21,10 @@ public final class ControlProvider extends ContentProvider {
         try {
             Bundle result = new Bundle();
             JSONObject data = new JSONObject(arg);
+            if ("kernel-frame".equals(method)) {
+                result.putString("state", io.github.lightjunction.androidmcp.core.KernelRoot.dispatch(getContext(), data).toString());
+                return result;
+            }
             if ("plugin-catalog".equals(method)) {
                 io.github.lightjunction.androidmcp.core.PluginStore.catalog(getContext(),data);
                 result.putString("state","{}");

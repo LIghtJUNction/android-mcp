@@ -133,11 +133,63 @@ public final class PluginActivity extends Activity {
         body.addView(s,-1,-2);
     }
 
+    private boolean primary() {
+        return getDisplay()!=null && getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY;
+    }
+
+    private boolean connecting;
+    private void changeKernel() {
+        if (!primary() || connecting || isFinishing() || isDestroyed()) return;
+        boolean enable = !KernelRoot.enabled(this);
+        Runnable apply = () -> {
+            if (!primary() || connecting || isFinishing() || isDestroyed()) return;
+            connecting = true;
+            render();
+            new Thread(() -> {
+                boolean ok = false;
+                try {
+                    KernelRoot.local(getApplicationContext(), enable);
+                    ok = true;
+                } catch (Exception unavailable) { /* Leave the previous setting intact. */ }
+                boolean saved = ok;
+                runOnUiThread(() -> {
+                    connecting = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!saved) Toast.makeText(this, t("连接失败，请检查模块状态与 Root 授权",
+                            "連線失敗，請檢查模組狀態與 Root 授權","Check module status and Root access."),Toast.LENGTH_LONG).show();
+                    render();
+                });
+            }, "amcp-connect").start();
+        };
+        if (!enable) { apply.run(); return; }
+        AlertDialog confirm = new AlertDialog.Builder(this,ui.dialogTheme())
+                .setTitle(t("连接内核模块","連接核心模組","Connect to kernel modules"))
+                .setMessage(t("需先加载 Android MCP Kernel。Root 仅用于连接内核设备。插件仍以 Android shell 身份运行。",
+                        "請先載入 Android MCP Kernel。Root 僅用於連接核心裝置，外掛仍以 Android shell 身分執行。",
+                        "Load Android MCP Kernel first. Root connects to the device. Plugins run as Android shell."))
+                .setPositiveButton(t("连接","連接","Connect"),(d,w) -> apply.run())
+                .setNegativeButton(android.R.string.cancel,null).show();
+        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+    }
+
     private void render() {
         if (isDestroyed() || isFinishing()) return;
         body.removeAllViews();
         text(t("插件管理","外掛管理","Plugins"),30,ui.ink);
-        toggle(t("允许 MCP 管理插件","允許 MCP 管理外掛","Allow MCP management"),PluginStore.remote(this),
+        try {
+            String device = KernelRoot.device();
+            String label = connecting ? t("连接中…","連線中…","Connecting…") : KernelRoot.enabled(this)
+                    ? t("停用内核控制","停用核心控制","Disable kernel control")
+                    : t("连接内核模块","連接核心模組","Connect kernel modules");
+            source(device);
+            Button connection = button(label,this::changeKernel);
+            connection.setEnabled(primary() && !connecting);
+            actions(connection, button(t("副屏应用","副螢幕應用","Secondary apps"),
+                    () -> io.github.lightjunction.androidmcp.core.control.SecondaryApps.edit(this)));
+        } catch (IllegalStateException unsupported) {
+            source(t("此设备没有可识别的 ARM64 GKI","此裝置沒有可識別的 ARM64 GKI","No supported ARM64 GKI detected"));
+        }
+        if (!PluginStore.localOnly(this)) toggle(t("允许 MCP 管理插件","允許 MCP 管理外掛","Allow MCP management"),PluginStore.remote(this),
                 () -> PluginStore.remote(this,!PluginStore.remote(this)));
         if (busy) text(t("正在处理插件…","正在處理外掛…","Processing plugins…"),16,ui.accent);
         else actions(

@@ -32,13 +32,24 @@ public final class Main {
         PluginEnvironment.configure(args,http);
         Router router = new Router();
         Takeover control = new Takeover(shell);
+        KernelPages.attach(control);
         ScreenLease lease = new ScreenLease(shell);
         router.onToolCall((name, params) -> {
             control.begin(name,params);
             lease.touch(name);
         });
-        router.add("accessibility", AccessTools.catalog(),
-                new ScreenGuard(ActionBudget.device(), control::accessibility, null, java.util.Set.of()));
+        boolean requireKernel = java.util.Arrays.asList(args).contains("--lkm");
+        Router.Call ordinary = new ScreenGuard(ActionBudget.device(), control::accessibility, null, java.util.Set.of());
+        router.add("accessibility", AccessTools.catalog(), new Router.Call() {
+            private volatile KernelControl kernel;
+            public JSONObject invoke(String name, JSONObject params) throws Exception {
+                if (!requireKernel && !KernelRoot.selected()) return ordinary.invoke(name,params);
+                if (kernel == null) synchronized (this) {
+                    if (kernel == null) kernel = KernelControl.open(ActionBudget.device(),control::accessibility);
+                }
+                return kernel.invoke(name,params);
+            }
+        });
         router.apps = new AppEndpoints(router, pkg -> ControlLink.call("access-enabled",
                 new JSONObject().put("package", pkg).toString()).getBoolean("enabled"));
         if (selected != null) {

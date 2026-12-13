@@ -10,3 +10,8 @@ build/
 /plugins/
 *.apk.idsig
 *.p12
+
+# Keep local device modules, packaging and private workflows off public remotes.
+/kernel/
+/.github/workflows/android-gki.yml
+*.ko

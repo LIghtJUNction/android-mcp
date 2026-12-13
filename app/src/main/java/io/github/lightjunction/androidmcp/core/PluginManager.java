@@ -72,6 +72,8 @@ final class PluginManager implements Rpc.Handler {
 
     private JSONObject reconcile(boolean strict) throws Exception {
         JSONObject state = request(new JSONObject().put("action","snapshot"));
+        if (state.has("secondaryApps") && PluginEnvironment.replaceScope(state.getJSONArray("secondaryApps")))
+            for (String group : new ArrayList<>(loaded.keySet())) retire(group);
         JSONArray list = state.getJSONArray("plugins");
         Map<String,JSONObject> items = new LinkedHashMap<>();
         for (int i=0; i<list.length(); i++) {

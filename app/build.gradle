@@ -9,11 +9,21 @@ android {
         applicationId 'io.github.lightjunction.androidmcp.core'
         minSdk 31
         targetSdk 36
-        versionCode 11
-        versionName '1.5.0'
+        versionCode 12
+        versionName '1.6.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+// Optional prebuilt assets are supplied explicitly by a device distribution.
+// Plain builds never discover or package local modules on their own.
+def gkiAssets = providers.gradleProperty('amcpGkiAssets')
+if (gkiAssets.isPresent()) {
+    def assets = rootProject.file(gkiAssets.get())
+    if (!new File(assets, 'amcp-kernel/1').isDirectory())
+        throw new GradleException('Missing verified kernel asset directory')
+    android.sourceSets.main.assets.srcDir(assets)
 }
