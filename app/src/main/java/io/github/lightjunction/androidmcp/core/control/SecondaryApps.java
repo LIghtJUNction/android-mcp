@@ -43,7 +43,10 @@ public final class SecondaryApps {
             changes.addDataScheme("package");
             app.registerReceiver(new BroadcastReceiver() {
                 @Override public void onReceive(Context context,Intent event) {
-                    synchronized (SecondaryApps.class) { available=null; }
+                    synchronized (SecondaryApps.class) {
+                        available=null;
+                        if (event.getData()!=null) grants.invalidate(event.getData().getSchemeSpecificPart());
+                    }
                 }
             },changes);
             listening=true;
@@ -56,7 +59,26 @@ public final class SecondaryApps {
         return available;
     }
 
-    public static JSONArray allowed(Context c) {
+    // These IDs live in the phone provider. A process restart invalidates every old ID.
+    private static final SecondaryGrants grants=new SecondaryGrants();
+
+    public static synchronized String grant(Context c,String target) {
+        Set<String> chosen=saved(c);
+        boolean allowed=catalog(c).contains(target) && (chosen==null || chosen.contains(target));
+        return grants.forTarget(target,allowed);
+    }
+
+    private static synchronized void save(Activity activity,Set<String> chosen) {
+        SharedPreferences.Editor edit=settings(activity).edit();
+        if (chosen==null) edit.remove(PACKAGES);
+        else edit.putStringSet(PACKAGES,chosen);
+        edit.apply();
+        grants.restrict(chosen);
+        activity.getSharedPreferences("plugins-v1",Context.MODE_PRIVATE).edit()
+                .putBoolean("_secondary_local",true).apply();
+    }
+
+    public static synchronized JSONArray allowed(Context c) {
         return new JSONArray(new SecondarySelection(catalog(c),saved(c)).chosen);
     }
 
@@ -173,12 +195,7 @@ public final class SecondaryApps {
                     .setNegativeButton(android.R.string.cancel,null)
                     .setPositiveButton(ui.t("保存","儲存","Save"),(d,w)->{
                         if (!primary(activity)) return;
-                        SharedPreferences.Editor edit=settings(activity).edit();
-                        if (selection.automatic()) edit.remove(PACKAGES);
-                        else edit.putStringSet(PACKAGES,selection.snapshot());
-                        edit.apply();
-                        activity.getSharedPreferences("plugins-v1",Context.MODE_PRIVATE).edit()
-                                .putBoolean("_secondary_local",true).apply();
+                        save(activity,selection.snapshot());
                     }).create();
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

@@ -10,7 +10,8 @@ import static io.github.lightjunction.androidmcp.core.Schema.tool;
 /** Reconcile phone approvals before discovery and dispatch, including scoped HTTP calls. */
 final class PluginManager implements Rpc.Handler {
     private final Context shell, system;
-    private record Identity(Plugins.Spec spec, String source, long version, String name, String dexDigest, long settingsRevision) {}
+    private record Identity(Plugins.Spec spec, String source, long version, String name, String dexDigest, long settingsRevision,
+                            String target, String scopeId) {}
     private record Loaded(Identity identity, Plugins.Instance instance) {}
     private final Map<String,Loaded> loaded = new HashMap<>();
     private final Map<String,JSONObject> startup = new LinkedHashMap<>();
@@ -73,7 +74,10 @@ final class PluginManager implements Rpc.Handler {
     private JSONObject reconcile(boolean strict) throws Exception {
         JSONObject state = request(new JSONObject().put("action","snapshot"));
         if (state.has("secondaryApps") && PluginEnvironment.replaceScope(state.getJSONArray("secondaryApps")))
-            for (String group : new ArrayList<>(loaded.keySet())) retire(group);
+            for (String group : new ArrayList<>(loaded.keySet())) {
+                // Legacy adapters cache the whole selection. Single-target adapters only depend on their grant.
+                if (loaded.get(group).identity.target.isEmpty()) retire(group);
+            }
         JSONArray list = state.getJSONArray("plugins");
         Map<String,JSONObject> items = new LinkedHashMap<>();
         for (int i=0; i<list.length(); i++) {
@@ -122,7 +126,15 @@ final class PluginManager implements Rpc.Handler {
                 Plugins.Spec spec = Plugins.Spec.parse(pkg + ":" + item.getString("sha256") + ":" + group);
                 long revision = item.has("settingsRevision") ? item.getLong("settingsRevision") : 0;
                 if (revision < 0) throw new IllegalArgumentException("Invalid settings revision");
-                Identity identity = new Identity(spec,source,version,name,item.optString("dexSha256",""),revision);
+                String target=item.optString("targetPackage"), scopeId=item.optString("scopeId");
+                if (item.has("targetPackage") && (!zip || target.isEmpty() || scopeId.isEmpty()
+                        || !PluginEnvironment.scope().contains(target))) {
+                    retire(group);
+                    item.put("error","TargetNotGranted");
+                    continue;
+                }
+                Identity identity = new Identity(spec,source,version,name,item.optString("dexSha256",""),
+                        revision,target,scopeId);
                 Loaded current = loaded.get(group);
                 if (current == null || !current.identity.equals(identity)) {
                     retire(group);

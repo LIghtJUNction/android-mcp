@@ -125,6 +125,10 @@ Android MCP 支持 Android 12 及以上版本。安装配套插件后，可在�
 
 ZIP 根目录包含 `plugin.json` 和 `classes.dex`，可额外放入 `config.json`。整个 ZIP 至多 8 MiB，单个 DEX 解压后至多 12 MiB。元数据为 `package`、`group`、`apiVersion`（整数 1）、`versionCode`、`versionName` 和 `dexSha256`。Core 加载前再次核对摘要。
 
+从 Core 1.7.3 起，专用于单个应用的内核版副屏插件可在 `plugin.json` 中加上 `"targetPackage": "com.example.app"`。填写目标应用的完整包名。手机端必须已连接内核、启用插件并允许该应用使用副屏。升级时保留原目标包名。旧版 Core 只支持原有的六个字段。
+
+声明目标后，Core 在加载和调用插件时通过 `PluginEnvironment.scope()` 提供该目标。修改其他应用的授权不会关闭此插件。撤销再授权、重新启用插件或重新连接内核后，请重新启动副屏并读屏。若插件需要等待窗口，请在执行操作前调用 `PluginEnvironment.checkScope()` 复核授权。作用域用于 Core 的调用管理，插件仍共享 Android shell 权限。
+
 配置文件是一个 JSON 数组，最多 8 个字段，支持 `boolean`、`integer` 和 `string`。各字段包含 `key`、`label`、`type` 和 `default`。整数可指定 `min` 与 `max`。插件通过 `public void configure(org.json.JSONObject values)` 接收经过校验的值。请勿把密码等敏感信息当作普通设置保存。远程插件列表不会显示参数值。
 
 ### MCP 生命周期

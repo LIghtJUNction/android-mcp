@@ -60,6 +60,7 @@ final class Plugins {
         JSONObject actual = archive.record();
         if (!spec.digest.equals(actual.getString("sha256")) || !spec.pkg.equals(actual.getString("package"))
                 || !spec.group.equals(actual.getString("group"))
+                || !approved.optString("targetPackage").equals(actual.optString("targetPackage"))
                 || approved.getLong("versionCode") != actual.getLong("versionCode")
                 || !approved.getString("versionName").equals(actual.getString("versionName"))
                 || approved.getInt("apiVersion") != actual.getInt("apiVersion")
@@ -68,6 +69,7 @@ final class Plugins {
         // Apply phone preferences against the authenticated ZIP's schema, never a client-supplied schema.
         if (approved.has("settings"))
             actual.put("settings", PluginConfig.settings(actual, approved.getJSONObject("settings")));
+        if (actual.has("targetPackage")) actual.put("scopeId",approved.getString("scopeId"));
         return load(shell, system, spec, new InMemoryDexClassLoader(
                 ByteBuffer.wrap(archive.dex()), Plugins.class.getClassLoader()), actual);
     }
@@ -77,9 +79,12 @@ final class Plugins {
         Class<?> type = loader.loadClass(spec.pkg + ".McpPlugin");
         if (type.getClassLoader() != loader) throw new SecurityException("Invalid plugin origin");
         ActionBudget budget = ActionBudget.device();
-        Object adapter = type.getConstructor(Context.class, Context.class, String.class)
-                .newInstance(shell, system, spec.group);
-        return register(router, spec.group, adapter, spec.pkg, budget, item);
+        PluginScope scope=PluginScope.from(item);
+        return PluginScope.run(scope,()->{
+            Object adapter = type.getConstructor(Context.class, Context.class, String.class)
+                    .newInstance(shell, system, spec.group);
+            return register(router,spec.group,adapter,spec.pkg,budget,item,scope);
+        });
     }
 
     private static final Executor CLEANUP = Executors.newFixedThreadPool(2, task -> {
@@ -97,7 +102,10 @@ final class Plugins {
         private final Set<String> inFlight = new HashSet<>();
         private boolean byPackage, retired;
 
-        private Instance(Router router, Object adapter) {
+        private final PluginScope scope;
+
+        private Instance(Router router, Object adapter,PluginScope scope) {
+            this.scope = scope;
             this.router = router;
             this.adapter = adapter;
         }
@@ -112,7 +120,8 @@ final class Plugins {
                     throw new IllegalStateException("插件正在执行上一步，请稍后核对页面");
             }
             try {
-                return (JSONObject) method.invoke(adapter, name, args);
+                if (scope!=null) scope.checkPackage(args);
+                return PluginScope.run(scope,()->(JSONObject) method.invoke(adapter,name,args));
             } catch (InvocationTargetException failure) {
                 if (failure.getCause() instanceof IllegalStateException stopped) throw stopped;
                 throw failure;
@@ -135,7 +144,7 @@ final class Plugins {
             adapter = null;
             method = null;
             if (old instanceof AutoCloseable disposable) CLEANUP.execute(() -> {
-                try { disposable.close(); }
+                try { PluginScope.run(scope,()->{ disposable.close(); return null; }); }
                 catch (Exception | LinkageError failure) {
                     System.err.println("Plugin close failed: " + failure.getClass().getSimpleName());
                 }
@@ -149,7 +158,13 @@ final class Plugins {
 
     static Instance register(Router router, String group, Object adapter, String pkg, ActionBudget budget,
                              JSONObject item) throws Exception {
-        Instance instance = new Instance(router, adapter);
+        PluginScope scope=PluginScope.from(item);
+        return PluginScope.run(scope,()->register(router,group,adapter,pkg,budget,item,scope));
+    }
+
+    private static Instance register(Router router,String group,Object adapter,String pkg,ActionBudget budget,
+                                    JSONObject item,PluginScope scope) throws Exception {
+        Instance instance = new Instance(router,adapter,scope);
         boolean registered = false;
         try {
             bind(instance, group, pkg, budget, item);

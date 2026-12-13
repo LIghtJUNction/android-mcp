@@ -224,7 +224,9 @@ public final class PluginActivity extends Activity {
                     text(t("文件缺失或版本变化，已暂停","檔案缺失或版本變更，已暫停",
                             "Missing or changed version · paused"),14,ui.error);
                 }
-                source(url.isEmpty() ? (zip ? "ZIP" : "APK")+"  ·  "+name : url);
+                if (item.has("targetPackage"))
+                    source(t("副屏作用域","副螢幕作用域","Secondary target")+"  ·  "+item.getString("targetPackage"));
+                else source(url.isEmpty() ? (zip ? "ZIP" : "APK")+"  ·  "+name : url);
                 if (busy) continue;
                 Button check=url.isEmpty()
                         ? button(t("从 Git 更新","從 Git 更新","Git update"),() -> repository(item))
@@ -259,6 +261,8 @@ public final class PluginActivity extends Activity {
         String id=item.optString("group")+" · "+before+item.optString("versionName")
                 +" ("+item.optLong("versionCode")+")";
         String details=id+"\n"+item.optString("package")+"\n"+url+"\nSHA-256\n"+item.optString("sha256")+"\n\n";
+        if (item.has("targetPackage"))
+            details=t("副屏作用域","副螢幕作用域","Secondary target")+"  ·  "+item.optString("targetPackage")+"\n"+details;
         if (old==null) return details;
         if (old.has("settings") && !old.optString("configSchema","[]").equals(item.optString("configSchema","[]")))
             details=t("配置项已变更，将恢复参数默认值并保留工具开关。",

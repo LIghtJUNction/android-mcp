@@ -122,7 +122,7 @@ final class PluginConfig {
     // Do not send phone-entered values or plugin-provided defaults to remote management clients.
     static JSONObject publicView(JSONObject item) throws JSONException {
         JSONObject result = new JSONObject();
-        for (String key : List.of("group","package","format","versionCode","versionName",
+        for (String key : List.of("group","package","targetPackage","format","versionCode","versionName",
                 "installedVersionCode","installedVersionName","apiVersion","sha256","dexSha256",
                 "enabled","active","error","settingsRevision"))
             if (item.has(key)) result.put(key, item.get(key));

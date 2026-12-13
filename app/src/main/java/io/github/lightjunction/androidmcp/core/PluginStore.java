@@ -112,6 +112,9 @@ public final class PluginStore {
         if (old == null) return;
         if (!old.getString("package").equals(next.getString("package")))
             throw new IllegalArgumentException("Group in use");
+        // A pinned target may be narrowed from legacy metadata but never changed in place.
+        if (old.has("targetPackage") && !old.getString("targetPackage").equals(next.optString("targetPackage")))
+            throw new IllegalArgumentException("Plugin target changed");
         long version = next.getLong("versionCode");
         if (version < old.getLong("versionCode") || version == old.getLong("versionCode")
                 && !next.getString("sha256").equals(old.getString("sha256")))
@@ -252,6 +255,7 @@ public final class PluginStore {
 
         void add(PluginArchive archive, String source) throws Exception {
             JSONObject item = archive.record();
+            if (item.has("targetPackage")) item.put("activation",UUID.randomUUID().toString());
             item.remove("source");
             if (!source.isEmpty()) item.put("source",source);
             String group = item.getString("group");
@@ -335,10 +339,21 @@ public final class PluginStore {
         }
         else {
             if (!"enable".equals(action) && !"disable".equals(action)) throw new IllegalArgumentException();
-            entry.put("enabled","enable".equals(action));
+            boolean enable = "enable".equals(action);
+            if (entry.has("targetPackage") && enable != entry.getBoolean("enabled"))
+                entry.put("activation",UUID.randomUUID().toString());
+            entry.put("enabled",enable);
             save(p.edit().putString(group,entry.toString()));
         }
         return entry;
+    }
+
+    // Recompute from phone-owned state. Never accept an app name or revision supplied by a tool.
+    private static String scopeId(Context c,JSONObject item) throws JSONException {
+        if (!item.has("targetPackage") || !item.getBoolean("enabled") || !KernelRoot.enabled(c)) return "";
+        String grant=io.github.lightjunction.androidmcp.core.control.SecondaryApps.grant(c,item.getString("targetPackage"));
+        if (grant.isEmpty()) return "";
+        return PluginScope.id(item,grant,KernelRoot.connectionId());
     }
 
     public static synchronized JSONObject dispatch(Context c, JSONObject data) throws JSONException {
@@ -349,7 +364,19 @@ public final class PluginStore {
                 state.put("secondaryApps",new JSONArray());
             else if (KernelRoot.enabled(c) || prefs(c).contains("_secondary_local"))
                 state.put("secondaryApps",io.github.lightjunction.androidmcp.core.control.SecondaryApps.allowed(c));
+            JSONArray items=state.getJSONArray("plugins");
+            for (int i=0;i<items.length();i++) {
+                JSONObject item=items.getJSONObject(i);
+                if (item.has("targetPackage")) item.put("scopeId",scopeId(c,item));
+            }
             return state;
+        }
+        if ("checkScope".equals(action)) {
+            String key=data.getString("group");
+            if (!key.matches(GROUP)) throw new IllegalArgumentException("Invalid group");
+            String stored=prefs(c).getString(key,null);
+            String current=stored==null ? "" : scopeId(c,new JSONObject(stored));
+            return new JSONObject().put("current",!current.isEmpty() && current.equals(data.getString("scopeId")));
         }
         if (!remote(c)) return new JSONObject().put("error","Plugin management disabled on phone");
         if ("enable".equals(action) || "disable".equals(action)) {

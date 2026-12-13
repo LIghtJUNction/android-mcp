@@ -80,13 +80,19 @@ final class PluginArchive {
         Matcher m = FIELD.matcher(text);
         JSONObject result = new JSONObject();
         int p = 1;
-        for (int i = 0; i < 6; i++) {
-            require(m.region(p, text.length()).lookingAt() && !result.has(m.group(1))
-                    && m.group(4).equals(i == 5 ? "}" : ","));
+        for (int i = 0; i < 7; i++) {
+            require(m.region(p, text.length()).lookingAt() && !result.has(m.group(1)));
             result.put(m.group(1), m.group(2) != null ? m.group(2) : Long.valueOf(m.group(3)));
             p = m.end();
+            if (m.group(4).equals("}")) break;
         }
-        require(p == text.length());
+        require(p == text.length() && text.endsWith("}"));
+        for (String key : java.util.List.of("group","package","versionCode","versionName","dexSha256","apiVersion"))
+            require(result.has(key));
+        if (result.length() == 7) {
+            require(result.opt("targetPackage") instanceof String target
+                    && target.matches("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+"));
+        }
         return result;
     }
 

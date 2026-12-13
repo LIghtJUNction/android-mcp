@@ -14,7 +14,7 @@ trap 'rm -rf "$out"' EXIT
 cp="${JSON_JAR:?Set JSON_JAR to org.json:json:20250107}:${ANDROID_HOME:?}/platforms/android-36/android.jar"
 bash tests/sensors/generate.sh "$out/aidl"
 javac --release 17 -encoding UTF-8 -cp "$cp" -d "$out" $(find "$out/aidl" app/src/main/java tests -name '*.java')
-for test in KernelBundleTest GitPluginsTest PluginConfigTest PluginArchiveTest PluginAliasesTest PluginsTest AppEndpointsTest ActionBudgetTest control.SecondarySelectionTest control.PreviewSizeTest control.DisplayAudioTest control.FocusedWindowTest control.StandbyTimerTest; do
+for test in KernelBundleTest GitPluginsTest PluginConfigTest PluginArchiveTest PluginAliasesTest PluginsTest PluginScopeTest AppEndpointsTest ActionBudgetTest control.SecondarySelectionTest control.PreviewSizeTest control.DisplayAudioTest control.FocusedWindowTest control.StandbyTimerTest; do
     java -cp "$out:$cp" "io.github.lightjunction.androidmcp.core.$test"
 done
 java -cp "$out:$cp" io.github.lightjunction.androidmcp.core.control.GuideTest

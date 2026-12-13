@@ -31,7 +31,9 @@ public final class PluginEnvironment {
         scope=Set.copyOf(next);
         return true;
     }
-    public static Set<String> scope() { return scope; }
+    public static Set<String> scope() { return PluginScope.filter(scope); }
+    /** For adapters that may wait for windows between the page check and the final action. */
+    public static void checkScope() throws Exception { PluginScope.verify(); }
     public static boolean independent() { return independent; }
     public static boolean persistent() { return persistent; }
 }

@@ -66,6 +66,25 @@ public final class PluginArchiveTest {
             throw new AssertionError("Incorrect trust record");
         PluginArchive.read(new ByteArrayInputStream(zip(json, dex, "classes.dex", "plugin.json")));
 
+        String target="\"targetPackage\":\"demo.client\"";
+        String scoped=json.replace("{","{"+target+",");
+        var scopedRecord=PluginArchive.read(new ByteArrayInputStream(zip(scoped,dex))).record();
+        if(!"demo.client".equals(scopedRecord.getString("targetPackage"))) throw new AssertionError();
+        reject(zip(scoped.replace("demo.client","any"),dex));
+        reject(zip(scoped.replace("demo.client","*"),dex));
+        reject(zip(scoped.replace("demo.client","app.one+app.two"),dex));
+        reject(zip(scoped.replace("targetPackage","other"),dex));
+        reject(zip(scoped.replace("dexSha256","token"),dex));
+        reject(zip(scoped.replace("{","{"+target+","),dex));
+        reject(zip(scoped.replace("}",","),dex));
+        scopedRecord.put("versionCode",6);
+        PluginStore.validate(record,scopedRecord);
+        try {PluginStore.validate(scopedRecord,record); throw new AssertionError();}
+        catch(IllegalArgumentException expected) {}
+        try {PluginStore.validate(scopedRecord,new JSONObject(scopedRecord.toString()).put("targetPackage","app.two"));
+            throw new AssertionError();}
+        catch(IllegalArgumentException expected) {}
+
         reject(zip(json,dex,"plugin.json"));
         reject(zip(json,dex,"plugin.json","../classes.dex"));
         reject(zip(json,dex,"plugin.json","classes.dex","classes2.dex"));

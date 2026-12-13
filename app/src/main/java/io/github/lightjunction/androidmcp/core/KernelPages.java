@@ -20,15 +20,17 @@ public final class KernelPages {
             Takeover.check();
             if (!PluginEnvironment.scope().contains(pkg) || !KernelRoot.selected())
                 throw new IllegalStateException("授权已变更，请重新读取页面");
+            PluginScope.verify();
             checked.remove("package");
             return action.run(checked);
-        }, KernelRoot::exchange, group + "/" + display);
+        }, KernelRoot::exchange, PluginScope.channel(group) + "/" + display);
         return gate.invoke(op,args);
     }
     public static void requireSession(String pkg) throws Exception {
         Takeover.check();
         if (!PluginEnvironment.scope().contains(pkg) || !KernelRoot.selected())
             throw new IllegalStateException("请先在手机连接内核并授权目标副屏");
+        PluginScope.verify();
         byte[] frame = java.nio.ByteBuffer.allocate(KernelControl.SIZE)
                 .order(java.nio.ByteOrder.nativeOrder()).putInt(KernelControl.ABI).array();
         KernelRoot.exchange(frame);

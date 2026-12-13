@@ -38,6 +38,8 @@ public final class KernelRoot {
 
     public static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
 
+    private static volatile String connection = java.util.UUID.randomUUID().toString();
+    static String connectionId() { return connection; }
     private static volatile Boolean hasBundle;
 
     static boolean bundled(Context c) {
@@ -65,7 +67,9 @@ public final class KernelRoot {
     static synchronized void local(Context c, boolean allow) throws Exception {
         if (!allow) {
             close();
-            if (!prefs(c).edit().putBoolean("enabled",false).commit()) throw new IOException("保存失败");
+            boolean saved=prefs(c).edit().putBoolean("enabled",false).commit();
+            connection=java.util.UUID.randomUUID().toString();
+            if (!saved) throw new IOException("保存失败");
             return;
         }
         device();

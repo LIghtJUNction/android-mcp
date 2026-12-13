@@ -4,7 +4,24 @@ import java.util.*;
 
 public final class SecondarySelectionTest {
     private static void check(boolean value) { if (!value) throw new AssertionError(); }
+    private static void grants() {
+        SecondaryGrants ledger=new SecondaryGrants();
+        String initial=ledger.forTarget("app.one",true);
+        ledger.forTarget("app.two",true);
+        ledger.restrict(Set.of("app.one"));
+        ledger.invalidate("app.two");
+        if(!initial.equals(ledger.forTarget("app.one",true))) throw new AssertionError();
+        ledger.restrict(Set.of());
+        ledger.restrict(null);
+        String again=ledger.forTarget("app.one",true);
+        if(initial.equals(again) || again.isEmpty()) throw new AssertionError();
+        ledger.invalidate("app.one");
+        if(again.equals(ledger.forTarget("app.one",true))) throw new AssertionError();
+        if(!ledger.forTarget("app.one",false).isEmpty()) throw new AssertionError();
+    }
+
     public static void main(String[] args) {
+        grants();
         check(SecondarySelection.matches("org.demo.Mail","邮箱","mail"));
         check(SecondarySelection.matches("org.demo.Mail","邮箱","邮箱"));
         check(!SecondarySelection.matches("org.demo.Mail","邮箱","calendar"));
