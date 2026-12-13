@@ -2,6 +2,11 @@ package io.github.lightjunction.androidmcp.core.control;
 
 import android.content.Context;
 import android.graphics.SurfaceTexture;
+import android.graphics.Rect;
+import android.graphics.Bitmap;
+import android.os.Handler;
+import android.view.PixelCopy;
+import java.util.function.Consumer;
 import android.os.Bundle;
 import android.view.Display;
 import android.view.Surface;
@@ -58,11 +63,45 @@ final class PreviewSurface extends TextureView implements TextureView.SurfaceTex
 
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
         synchronized (live) {
+            drawn = false;
             live.remove(this);
             if (surface != null) surface.release();
             surface = null;
         }
         return true;
+    }
+
+    // Only the local interactive panel can initiate this. Read the middle of
+    // its own 720 x 1440 top bar, never another window or the phone screen.
+    static final int BAND_WIDTH = 480, BAND_HEIGHT = 144;
+
+    private boolean visibleBand() {
+        Rect visible = new Rect();
+        return "panel".equals(mode) && drawn && isAvailable() && isShown() && hasWindowFocus()
+                && surface != null && surface.isValid() && getLocalVisibleRect(visible)
+                && visible.contains(0,0,getWidth(),(getHeight()+9)/10);
+    }
+
+    void copyTitle(Consumer<int[]> result) {
+        if (!visibleBand()) { result.accept(null); return; }
+        String source = ticket;
+        Bitmap bitmap = Bitmap.createBitmap(BAND_WIDTH,BAND_HEIGHT,Bitmap.Config.ARGB_8888);
+        Rect band = new Rect(120,0,120+BAND_WIDTH,BAND_HEIGHT);
+        try {
+            PixelCopy.request(surface,band,bitmap,status -> {
+                int[] data = null;
+                try {
+                    if (status == PixelCopy.SUCCESS && source.equals(ticket) && visibleBand()) {
+                        data = new int[BAND_WIDTH * BAND_HEIGHT];
+                        bitmap.getPixels(data,0,BAND_WIDTH,0,0,BAND_WIDTH,BAND_HEIGHT);
+                    }
+                } finally { bitmap.recycle(); }
+                result.accept(data);
+            },new Handler(getContext().getMainLooper()));
+        } catch (IllegalArgumentException | IllegalStateException unavailable) {
+            bitmap.recycle();
+            result.accept(null);
+        }
     }
 
     static void supply(Context c, Bundle result, int id, String previous) {

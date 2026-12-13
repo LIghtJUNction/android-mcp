@@ -55,7 +55,8 @@ public final class ControlActivity extends Activity {
     private TextView status;
     private boolean started;
 
-    private Button pip, approval;
+    private Button pip, approval, checkTitle;
+    private PreviewTitle review;
     private PhoneConsent.Pending pending;
     private TextView title, label, message, hint;
     private Button action, cancel, permission, plugins;
@@ -160,6 +161,12 @@ public final class ControlActivity extends Activity {
             if (!local() || live == null) return;
             if (FloatingPreview.open(this,displayId,previewGeneration)) moveTaskToBack(true);
         });
+        checkTitle = shortcut(ui.t("核对标题","核對標題","Check title"),v -> {
+            PreviewSurface selected = live;
+            long grant = epoch;
+            if (selected != null) review.ask(selected,() -> canReview(selected,grant));
+        });
+        review = new PreviewTitle(this,ui,line(footer,14,ink,10));
         restingTitle = line(footer,28,ink,0);
         restingTitle.setGravity(Gravity.CENTER);
         restingTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
@@ -339,7 +346,17 @@ public final class ControlActivity extends Activity {
         root.requestLayout();
     }
 
+    private boolean canReview(PreviewSurface selected,long grant) {
+        if (!local() || !started || compact || isInMultiWindowMode() || live != selected || displayId <= 0)
+            return false;
+        Bundle state = ControlStore.read(this);
+        return state.getBoolean("active") && ControlState.AUTO.equals(state.getString("mode"))
+                && !state.getBoolean("transferring") && state.getInt("displayId",-1)==displayId
+                && state.getLong("epoch")==grant && state.getLong("previewGeneration")==previewGeneration;
+    }
+
     private void attach(int next) {
+        review.clear();
         if (live != null && live.getParent() instanceof ViewGroup parent) parent.removeView(live);
         stage.removeView(conversation.overlay());
         live = null;
@@ -448,6 +465,7 @@ public final class ControlActivity extends Activity {
         boolean enabled = phone && hasWindowFocus() && !moving;
         long elapsed = SystemClock.elapsedRealtime() - armedAt;
         if (!enabled || !manual || epoch != s.getLong("epoch") || elapsed > 8000) armedAt = 0;
+        if (epoch != s.getLong("epoch")) review.clear();
         epoch = s.getLong("epoch");
         int id = s.getInt("displayId",-1);
         if (id <= 0 || getSystemService(android.hardware.display.DisplayManager.class).getDisplay(id) == null) id = -1;
@@ -455,6 +473,9 @@ public final class ControlActivity extends Activity {
         boolean multiple = screens(s);
         conversation.update(displayId, !compact && live != null && !waiting && !moving);
         modes.setVisibility(live == null ? View.GONE : View.VISIBLE);
+        boolean canCheck = live != null && !compact && !waiting && !moving && !isInMultiWindowMode();
+        checkTitle.setVisibility(canCheck ? View.VISIBLE : View.GONE);
+        if (!canCheck || !phone) review.clear();
         signal.state(manual,waiting);
         String heading = manual ? ui.t("你已接管","你已接管","You’re in control")
                 : waiting ? ui.t("需要你接管","需要你接管","Your turn")
@@ -522,6 +543,7 @@ public final class ControlActivity extends Activity {
         if (event.getActionMasked() != MotionEvent.ACTION_DOWN) standby.interact();
         if ((event.getFlags() & (MotionEvent.FLAG_WINDOW_IS_OBSCURED | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED)) != 0) {
             obscured = true;
+            review.clear();
             armedAt = 0;
             MotionEvent cancel = MotionEvent.obtain(event);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -573,6 +595,7 @@ public final class ControlActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        review.clear();
         armedAt = 0;
         standby.stop();
         super.onPause();
