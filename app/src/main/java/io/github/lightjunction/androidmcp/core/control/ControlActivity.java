@@ -56,6 +56,7 @@ public final class ControlActivity extends Activity {
     private boolean started;
 
     private Button pip, approval, checkTitle, transfer, transferSettings;
+    private static final int REVIEW_TRANSFER = 0x4721;
     private TransferConsent.Pending transferRequest;
     private PreviewTitle review;
     private PhoneConsent.Pending pending;
@@ -138,7 +139,8 @@ public final class ControlActivity extends Activity {
         transfer.setOnClickListener(v -> {
             if (!local() || compact || isInMultiWindowMode() || transferRequest == null
                     || transferRequest != TransferConsent.pending(this)) return;
-            startActivity(new Intent(this,TransferConsentActivity.class).putExtra("id",transferRequest.id()));
+            startActivityForResult(new Intent(this,TransferConsentActivity.class)
+                    .putExtra("id",transferRequest.id()),REVIEW_TRANSFER);
         });
         picker = new HorizontalScrollView(this);
         picker.setHorizontalScrollBarEnabled(false);
@@ -598,6 +600,18 @@ public final class ControlActivity extends Activity {
         started = true;
         main.removeCallbacks(refresh);
         refresh.run();
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code,result,data);
+        // The panel itself would otherwise remain in front of the just-approved task.
+        // Never bring a named app forward: let Android restore whatever was behind this panel.
+        if (code == REVIEW_TRANSFER && result == RESULT_OK && !isFinishing()
+                && getDisplay() != null && getDisplay().getDisplayId() == android.view.Display.DEFAULT_DISPLAY
+                && !isInMultiWindowMode() && !isInPictureInPictureMode()) {
+            if (isTaskRoot()) moveTaskToBack(false);
+            else finish();
+        }
     }
 
     @Override protected void onStop() {

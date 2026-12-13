@@ -188,7 +188,7 @@ public final class TransferConsentActivity extends Activity {
         timer.removeCallbacks(expiry);
         if (request == null) save(Mode.ALLOW);
         else {
-            TransferConsent.decide(this,request,true);
+            if (TransferConsent.decide(this,request,true)) setResult(RESULT_OK);
             finish();
         }
     }
