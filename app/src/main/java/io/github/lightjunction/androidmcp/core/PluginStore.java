@@ -169,6 +169,7 @@ public final class PluginStore {
             p.edit().putString(group,old).commit();
             throw new IOException("Cannot save plugin settings");
         }
+        PluginJournal.add(c,group,PluginJournal.Event.CONFIGURED);
     }
 
     // Read the latest phone choices at commit time. The ZIP cannot set its own update URL,
@@ -282,13 +283,14 @@ public final class PluginStore {
                     throw new IllegalStateException("Incomplete import");
                 SharedPreferences p = prefs(context);
                 SharedPreferences.Editor edit = p.edit(), undo = p.edit();
+                Set<String> installed = new HashSet<>();
                 int count = snapshot(context).getJSONArray("plugins").length();
                 for (var entry : items.entrySet()) {
                     String key = entry.getKey(), previous = p.getString(key,null);
                     JSONObject old = previous==null ? null : new JSONObject(previous);
                     validate(old,entry.getValue());
                     carryForward(old,entry.getValue());
-                    if (previous==null) { count++; undo.remove(key); }
+                    if (previous==null) { count++; installed.add(key); undo.remove(key); }
                     else undo.putString(key,previous);
                     edit.putString(key,entry.getValue().toString());
                 }
@@ -307,6 +309,8 @@ public final class PluginStore {
                         undo.commit();
                         throw new IOException("Failed saving plugin approvals");
                     }
+                    for(String group:items.keySet()) PluginJournal.add(context,group,
+                            installed.contains(group) ? PluginJournal.Event.INSTALLED : PluginJournal.Event.UPDATED);
                 } finally {
                     close();
                     prune(context);
@@ -335,15 +339,18 @@ public final class PluginStore {
         if (entry.getLong("versionCode") != version) throw new IllegalStateException("Version changed");
         if ("forget".equals(action)) {
             save(p.edit().remove(group));
+            PluginJournal.add(c,group,PluginJournal.Event.REMOVED);
             prune(c);
         }
         else {
             if (!"enable".equals(action) && !"disable".equals(action)) throw new IllegalArgumentException();
             boolean enable = "enable".equals(action);
-            if (entry.has("targetPackage") && enable != entry.getBoolean("enabled"))
+            if (enable==entry.getBoolean("enabled")) return entry;
+            if (entry.has("targetPackage"))
                 entry.put("activation",UUID.randomUUID().toString());
             entry.put("enabled",enable);
             save(p.edit().putString(group,entry.toString()));
+            PluginJournal.add(c,group,enable ? PluginJournal.Event.ENABLED : PluginJournal.Event.DISABLED);
         }
         return entry;
     }
@@ -370,6 +377,16 @@ public final class PluginStore {
                 if (item.has("targetPackage")) item.put("scopeId",scopeId(c,item));
             }
             return state;
+        }
+        if ("event".equals(action)) {
+            String key=data.getString("group");
+            if (!key.matches(GROUP)) throw new IllegalArgumentException("Invalid group");
+            PluginJournal.Event event=PluginJournal.Event.valueOf(data.getString("event"));
+            if (!event.runtime()) throw new IllegalArgumentException("Invalid runtime event");
+            JSONObject item=new JSONObject(prefs(c).getString(key,"{}"));
+            if (item.optBoolean("enabled") && item.getString("sha256").equals(data.getString("sha256")))
+                PluginJournal.add(c,key,event);
+            return new JSONObject();
         }
         if ("checkScope".equals(action)) {
             String key=data.getString("group");

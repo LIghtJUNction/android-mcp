@@ -87,13 +87,15 @@ public final class SecondaryApps {
                 && a.getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY;
     }
 
-    public static void edit(Activity activity) {
+    public static void edit(Activity activity) { edit(activity,()->{}); }
+
+    public static void edit(Activity activity,Runnable afterSave) {
         if (!primary(activity)) return;
         new Thread(() -> {
             try {
                 var names=SecondaryCatalog.catalog(activity.getApplicationContext());
                 activity.runOnUiThread(() -> {
-                    if (primary(activity)) new Picker(activity,names).show();
+                    if (primary(activity)) new Picker(activity,names).show(afterSave);
                 });
             } catch (RuntimeException failure) {
                 activity.runOnUiThread(() -> {
@@ -145,7 +147,7 @@ public final class SecondaryApps {
             notifyDataSetChanged();
         }
 
-        void show() {
+        void show(Runnable afterSave) {
             LinearLayout header=new LinearLayout(activity);
             header.setOrientation(LinearLayout.VERTICAL);
             header.setPadding(dp(20),dp(18),dp(20),dp(4));
@@ -196,6 +198,7 @@ public final class SecondaryApps {
                     .setPositiveButton(ui.t("保存","儲存","Save"),(d,w)->{
                         if (!primary(activity)) return;
                         save(activity,selection.snapshot());
+                        afterSave.run();
                     }).create();
             dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);

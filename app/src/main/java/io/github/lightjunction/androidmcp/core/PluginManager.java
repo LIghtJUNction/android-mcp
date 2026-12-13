@@ -140,6 +140,7 @@ final class PluginManager implements Rpc.Handler {
                     retire(group);
                     Plugins.Instance instance = zip ? Plugins.openZip(shell,system,spec,item) : Plugins.open(shell,system,spec);
                     loaded.put(group,new Loaded(identity,instance));
+                    PluginJournal.report(group,spec.digest(),PluginJournal.Event.LOADED);
                     if (zip) {
                         try { ControlLink.catalog(group,spec.digest(),instance.availableTools); }
                         catch (Exception | LinkageError ignored) { /* Optional phone catalog cache. */ }
@@ -150,6 +151,7 @@ final class PluginManager implements Rpc.Handler {
                 retire(group);
                 if (strict && startup.containsKey(group)) throw failure;
                 item.put("error",failure.getClass().getSimpleName());
+                PluginJournal.report(group,item.optString("sha256"),PluginJournal.Event.LOAD_FAILED);
             }
         }
         return state;

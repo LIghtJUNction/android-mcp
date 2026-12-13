@@ -83,7 +83,9 @@ final class Plugins {
         return PluginScope.run(scope,()->{
             Object adapter = type.getConstructor(Context.class, Context.class, String.class)
                     .newInstance(shell, system, spec.group);
-            return register(router,spec.group,adapter,spec.pkg,budget,item,scope);
+            Instance instance=register(router,spec.group,adapter,spec.pkg,budget,item,scope);
+            instance.origin=spec;
+            return instance;
         });
     }
 
@@ -101,6 +103,10 @@ final class Plugins {
         private Method method;
         private final Set<String> inFlight = new HashSet<>();
         private boolean byPackage, retired;
+        private Spec origin;
+        private void report(PluginJournal.Event event) {
+            if (origin!=null) PluginJournal.report(origin.group,origin.digest,event);
+        }
 
         private final PluginScope scope;
 
@@ -121,8 +127,11 @@ final class Plugins {
             }
             try {
                 if (scope!=null) scope.checkPackage(args);
-                return PluginScope.run(scope,()->(JSONObject) method.invoke(adapter,name,args));
+                JSONObject result=PluginScope.run(scope,()->(JSONObject) method.invoke(adapter,name,args));
+                report(PluginJournal.outcome(name,result));
+                return result;
             } catch (InvocationTargetException failure) {
+                report(PluginJournal.Event.CALL_FAILED);
                 if (failure.getCause() instanceof IllegalStateException stopped) throw stopped;
                 throw failure;
             } finally {

@@ -124,6 +124,10 @@ final class PluginSettings {
             case "swipe" -> ui.t("滑动","滑動","Swipe");
             case "back" -> ui.t("返回","返回","Back");
             case "search" -> ui.t("搜索","搜尋","Search");
+            case "open_chat" -> ui.t("打开会话","開啟對話","Open chat");
+            case "open_search" -> ui.t("打开搜索","開啟搜尋","Open search");
+            case "search_peer" -> ui.t("搜索联系人","搜尋聯絡人","Find contact");
+            case "open_result" -> ui.t("打开联系人结果","開啟聯絡人結果","Open contact result");
             case "send_text" -> ui.t("发送文字","傳送文字","Send text");
             case "publish" -> ui.t("发布","發佈","Publish");
             case "draft" -> ui.t("存草稿","儲存草稿","Save draft");
@@ -149,11 +153,49 @@ final class PluginSettings {
                     "啟用外掛並連線服務，重新整理工具清單後再開啟設定。原有工具開關會保留。",
                     "Enable the plugin, connect and refresh the tool list, then reopen settings. Existing switches are preserved."));
         } else {
-            label(ui.t("可调用的工具","可呼叫的工具","Available tools"));
+            TextView count=label("");
+            EditText search=new EditText(activity);
+            search.setHint(ui.t("搜索工具","搜尋工具","Filter tools"));
+            search.setSingleLine();
+            search.setTextSize(15);
+            search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            search.setFilterTouchesWhenObscured(true);
+            search.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            body.addView(search,-1,-2);
+            ManagerViews views=new ManagerViews(activity);
+            LinearLayout row=views.rail(body);
+            String[] labels={ui.t("全选","全選","All"),ui.t("反选","反選","Invert"),ui.t("清空","清空","None")};
+            for(int i=0;i<3;i++){
+                int mode=i;
+                if(i!=0)views.gap(row,6);
+                views.pill(row,labels[i],false,()->{
+                    for(Switch tool:tools.values())if(tool.getVisibility()==View.VISIBLE)
+                        tool.setChecked(mode==0 || mode==1 && !tool.isChecked());
+                });
+            }
             for (int i=0; i<catalog.length(); i++) {
                 String name = catalog.getString(i);
                 if (!tools.containsKey(name)) tools.put(name,toggle(toolTitle(name),!disabled.contains(name),true));
             }
+            Runnable recount=()->{
+                int shown=0,active=0;
+                for(Switch tool:tools.values())if(tool.getVisibility()==View.VISIBLE){
+                    shown++;if(tool.isChecked())active++;
+                }
+                count.setText(ui.t("当前工具  %d / %d 已启用","目前工具  %d / %d 已啟用","Visible tools  %d / %d on",active,shown));
+            };
+            for(Switch tool:tools.values())tool.setOnCheckedChangeListener((button,checked)->recount.run());
+            recount.run();
+            search.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int st,int n,int after){}
+                public void onTextChanged(CharSequence s,int st,int old,int n){}
+                public void afterTextChanged(android.text.Editable value){
+                    String term=value.toString().trim().toLowerCase(Locale.ROOT);
+                    for(Switch tool:tools.values())tool.setVisibility(tool.getText().toString().toLowerCase(Locale.ROOT)
+                            .contains(term)?View.VISIBLE:View.GONE);
+                    recount.run();
+                }
+            });
         }
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body);

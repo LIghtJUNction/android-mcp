@@ -40,6 +40,8 @@ public final class KernelRoot {
 
     private static volatile String connection = java.util.UUID.randomUUID().toString();
     static String connectionId() { return connection; }
+    private static volatile long lastReply;
+    static long lastResponse() { return lastReply; }
     private static volatile Boolean hasBundle;
 
     static boolean bundled(Context c) {
@@ -68,6 +70,7 @@ public final class KernelRoot {
         if (!allow) {
             close();
             boolean saved=prefs(c).edit().putBoolean("enabled",false).commit();
+            lastReply=0;
             connection=java.util.UUID.randomUUID().toString();
             if (!saved) throw new IOException("保存失败");
             return;
@@ -86,6 +89,7 @@ public final class KernelRoot {
             close();
             throw new IOException("内核握手失败");
         }
+        lastReply=System.currentTimeMillis();
         if (!prefs(c).edit().putBoolean("enabled",true).commit()) {
             close();
             throw new IOException("保存失败");
@@ -131,8 +135,10 @@ public final class KernelRoot {
             validate(frame);
             byte[] result = transact(frame, 4);
             validate(result);
+            lastReply=System.currentTimeMillis();
             return reply.put("frame",Base64.encodeToString(result,Base64.NO_WRAP));
         } catch (Exception failure) {
+            PluginJournal.add(c,PluginJournal.SYSTEM,PluginJournal.Event.REQUEST_FAILED);
             return new JSONObject();
         }
     }

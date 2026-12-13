@@ -3,12 +3,12 @@ package io.github.lightjunction.androidmcp.core;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageInfo;
-import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.net.Uri;
 import android.os.Bundle;
 import java.util.ArrayList;
 import android.text.InputType;
-import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
@@ -16,9 +16,12 @@ import java.io.*;
 
 public final class PluginActivity extends Activity {
     private Ui ui;
-    private LinearLayout body;
+    private PluginPanel panel;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private static final int EXPORT=2;
     private String group="";
-    private boolean picking, busy;
+    private boolean picking;
+    boolean busy;
     private AlertDialog review;
     private static final int PICK=1;
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
@@ -28,12 +31,11 @@ public final class PluginActivity extends Activity {
         super.onCreate(state);
         ui=Ui.of(this);
         ui.apply(this);
-        ScrollView scroll=new ScrollView(this);
-        body=new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(24),dp(30),dp(24),dp(36));
-        scroll.addView(body);
-        setContentView(scroll);
+        if (!primary()) { finish(); return; }
+        panel=new PluginPanel(this,state);
+        if (android.os.Build.VERSION.SDK_INT>=33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,panel::back);
         if (state!=null) {
             group=state.getString("group","");
             picking=state.getBoolean("picking");
@@ -65,6 +67,7 @@ public final class PluginActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
+        if (panel!=null)panel.save(b);
         b.putString("group",group);
         b.putBoolean("picking",picking);
     }
@@ -72,18 +75,27 @@ public final class PluginActivity extends Activity {
         if (review!=null) review.dismiss();
         super.onDestroy();
     }
-    private final Runnable redraw = this::render;
-    private final SharedPreferences.OnSharedPreferenceChangeListener changes = (prefs,key) -> {
-        body.removeCallbacks(redraw);
-        body.post(redraw);
+    @Override public void onBackPressed() { if(panel!=null)panel.back();else finish(); }
+    private final Runnable redraw=this::render;
+    private final Runnable events=()->panel.eventChanged();
+    private final SharedPreferences.OnSharedPreferenceChangeListener changes=(prefs,key)->{
+        main.removeCallbacks(redraw);
+        main.post(redraw);
+    };
+    private final SharedPreferences.OnSharedPreferenceChangeListener eventChanges=(prefs,key)->{
+        if(!main.hasCallbacks(events))main.postDelayed(events,350);
     };
     @Override protected void onResume() {
         super.onResume();
+        if (panel==null || !primary()){finish();return;}
         PluginStore.prefs(this).registerOnSharedPreferenceChangeListener(changes);
-        render();
+        PluginJournal.prefs(this).registerOnSharedPreferenceChangeListener(eventChanges);
+        render();panel.refreshApps();
     }
     @Override protected void onPause() {
         PluginStore.prefs(this).unregisterOnSharedPreferenceChangeListener(changes);
+        PluginJournal.prefs(this).unregisterOnSharedPreferenceChangeListener(eventChanges);
+        main.removeCallbacks(redraw);main.removeCallbacks(events);
         super.onPause();
     }
 
@@ -91,54 +103,12 @@ public final class PluginActivity extends Activity {
         Toast.makeText(this,t("请检查 ZIP 格式、工具组和版本","請檢查 ZIP 格式、工具組和版本","Check the ZIP, group and version")
                 +" · "+e.getClass().getSimpleName(),Toast.LENGTH_LONG).show();
     }
-    private void text(String value,int size,int color) {
-        TextView v=new TextView(this);
-        v.setText(value); v.setTextSize(size); v.setTextColor(color);
-        v.setPadding(0,dp(size>=18?20:6),0,dp(6));
-        body.addView(v,-1,-2);
-    }
-    private Button button(String label, Runnable action) {
-        Button b=new Button(this);
-        b.setText(label); b.setAllCaps(false); b.setTextColor(ui.accent);
-        b.setFilterTouchesWhenObscured(true);
-        GradientDrawable bg=new GradientDrawable();
-        bg.setCornerRadius(dp(26)); bg.setColor(ui.field); b.setBackground(bg);
-        b.setOnClickListener(v -> action.run());
-        b.setMinWidth(0); b.setMinimumWidth(0);
-        b.setPadding(dp(6),dp(5),dp(6),dp(5)); b.setMinHeight(dp(48));
-        return b;
-    }
-    private void actions(Button... buttons) {
-        LinearLayout row=new LinearLayout(this);
-        row.setPadding(0,dp(6),0,dp(6));
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        for (int i=0;i<buttons.length;i++) {
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
-            if(i>0) lp.setMarginStart(dp(7));
-            row.addView(buttons[i],lp);
-        }
-        body.addView(row,-1,-2);
-    }
-    private void source(String label) {
-        TextView line=new TextView(this);
-        line.setText(label); line.setTextColor(ui.muted); line.setTextSize(13);
-        line.setSingleLine(); line.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        body.addView(line,-1,-2);
-    }
-    private void toggle(String label, boolean value, Runnable action) {
-        Switch s=new Switch(this);
-        s.setText(label); s.setTextColor(ui.ink); s.setTextSize(16); s.setMinHeight(dp(56));
-        s.setChecked(value); s.setFilterTouchesWhenObscured(true);
-        s.setOnClickListener(v -> action.run());
-        body.addView(s,-1,-2);
-    }
-
     private boolean primary() {
         return getDisplay()!=null && getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY;
     }
 
-    private boolean connecting;
-    private void changeKernel() {
+    boolean connecting;
+    void changeKernel() {
         if (!primary() || connecting || isFinishing() || isDestroyed()) return;
         boolean enable = !KernelRoot.enabled(this);
         Runnable apply = () -> {
@@ -151,6 +121,8 @@ public final class PluginActivity extends Activity {
                     KernelRoot.local(getApplicationContext(), enable);
                     ok = true;
                 } catch (Exception unavailable) { /* Leave the previous setting intact. */ }
+                PluginJournal.add(this,PluginJournal.SYSTEM,ok ? (enable ? PluginJournal.Event.CONNECTED
+                        : PluginJournal.Event.DISCONNECTED) : PluginJournal.Event.CONNECT_FAILED);
                 boolean saved = ok;
                 runOnUiThread(() -> {
                     connecting = false;
@@ -172,74 +144,56 @@ public final class PluginActivity extends Activity {
         confirm.getButton(AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
     }
 
-    private void render() {
-        if (isDestroyed() || isFinishing()) return;
-        body.removeAllViews();
-        text(t("插件管理","外掛管理","Plugins"),30,ui.ink);
-        try {
-            String device = KernelRoot.device();
-            String label = connecting ? t("连接中…","連線中…","Connecting…") : KernelRoot.enabled(this)
-                    ? t("停用内核控制","停用核心控制","Disable kernel control")
-                    : t("连接内核模块","連接核心模組","Connect kernel modules");
-            source(device);
-            Button connection = button(label,this::changeKernel);
-            connection.setEnabled(primary() && !connecting);
-            actions(connection, button(t("副屏应用","副螢幕應用","Secondary apps"),
-                    () -> io.github.lightjunction.androidmcp.core.control.SecondaryApps.edit(this)));
-        } catch (IllegalStateException unsupported) {
-            source(t("此设备没有可识别的 ARM64 GKI","此裝置沒有可識別的 ARM64 GKI","No supported ARM64 GKI detected"));
-            if (KernelRoot.bundled(this)) actions(button(t("副屏应用","副螢幕應用","Secondary apps"),
-                    () -> io.github.lightjunction.androidmcp.core.control.SecondaryApps.edit(this)));
-        }
-        if (!PluginStore.localOnly(this)) toggle(t("允许 MCP 管理插件","允許 MCP 管理外掛","Allow MCP management"),PluginStore.remote(this),
-                () -> PluginStore.remote(this,!PluginStore.remote(this)));
-        if (busy) text(t("正在处理插件…","正在處理外掛…","Processing plugins…"),16,ui.accent);
-        else actions(
-                button(t("导入 ZIP","匯入 ZIP","Import ZIP"),() -> { group=""; pick(); }),
-                button(t("从 Git 安装","從 Git 安裝","Install from Git"),() -> repository(null)));
-        try {
-            JSONArray list=PluginStore.snapshot(this).getJSONArray("plugins");
-            if (list.length()==0) text(t("暂无插件","尚無外掛","No plugins yet"),17,ui.muted);
-            for(int i=0;i<list.length();i++) {
-                JSONObject item=list.getJSONObject(i);
-                String key=item.getString("group"), name=item.getString("package");
-                long version=item.getLong("versionCode");
-                boolean enabled=item.getBoolean("enabled");
-                String title=key+"   "+item.optString("versionName")+"  ("+version+")";
-                boolean zip="zip".equals(item.optString("format"));
-                String url=item.optString("source");
-                boolean present=false;
-                if (zip) present=PluginStore.present(this,item);
-                else try {
-                    PackageInfo info=getPackageManager().getPackageInfo(name,0);
-                    present=info.getLongVersionCode()==version && info.applicationInfo.enabled;
-                } catch(Exception ignored) {}
-                if (present) toggle(title,enabled,() -> {
-                    try { PluginStore.change(this,enabled?"disable":"enable",key,version); }
-                    catch(Exception e) { error(e); }
-                    render();
-                });
-                else {
-                    text(title,18,ui.ink);
-                    text(t("文件缺失或版本变化，已暂停","檔案缺失或版本變更，已暫停",
-                            "Missing or changed version · paused"),14,ui.error);
-                }
-                if (item.has("targetPackage"))
-                    source(t("副屏作用域","副螢幕作用域","Secondary target")+"  ·  "+item.getString("targetPackage"));
-                else source(url.isEmpty() ? (zip ? "ZIP" : "APK")+"  ·  "+name : url);
-                if (busy) continue;
-                Button check=url.isEmpty()
-                        ? button(t("从 Git 更新","從 Git 更新","Git update"),() -> repository(item))
-                        : button(t("检查更新","檢查更新","Check update"),() -> fetch(url,key));
-                Button more=button(t("更多","更多","More"),() -> more(item));
-                if (zip) actions(button(t("配置","設定","Settings"),
-                        () -> PluginSettings.show(this,item,this::render)),check,more);
-                else actions(check,more);
-            }
-        } catch(Exception e) { error(e); }
+    void render() {
+        if (panel!=null && primary()) panel.render();
     }
 
-    private void more(JSONObject item) {
+    void apps() {
+        if (primary()) io.github.lightjunction.androidmcp.core.control.SecondaryApps.edit(this,()->{
+            PluginJournal.add(this,PluginJournal.SYSTEM,PluginJournal.Event.ACCESS);
+            panel.refreshApps();
+        });
+    }
+    void togglePlugin(JSONObject item) {
+        if (!primary() || busy) return;
+        try {
+            PluginStore.change(this,item.getBoolean("enabled")?"disable":"enable",item.getString("group"),item.getLong("versionCode"));
+        } catch(Exception failure) {error(failure);}
+        render();
+    }
+    void installMenu() {
+        if (!primary() || busy || picking) return;
+        new AlertDialog.Builder(this,ui.dialogTheme())
+                .setTitle(t("安装插件","安裝外掛","Install plugin"))
+                .setItems(new String[]{t("导入 ZIP","匯入 ZIP","Import ZIP"),t("从 Git 安装","從 Git 安裝","Install from Git")},
+                        (d,i)->{if(i==0){group="";pick();}else repository(null);})
+                .setNegativeButton(android.R.string.cancel,null).show();
+    }
+    void update(JSONObject item) {
+        if(!primary())return;
+        String url=item.optString("source");
+        if(url.isEmpty())repository(item);else fetch(url,item.optString("group"));
+    }
+    void info(JSONObject item) {
+        new AlertDialog.Builder(this,ui.dialogTheme()).setTitle(t("版本与来源","版本與來源","Version and origin"))
+                .setMessage(reviewDetails(null,item,item.optString("source")))
+                .setPositiveButton(android.R.string.ok,null).show();
+    }
+    void exportLog() {
+        if (!primary()) return;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                    .putExtra(Intent.EXTRA_TITLE,"Android-MCP-"+Rpc.VERSION+"-logs.zip"),EXPORT);
+        } catch(ActivityNotFoundException missing) { exportResult(false); }
+    }
+    private void exportResult(boolean ok) {
+        if(isDestroyed() || isFinishing())return;
+        Toast.makeText(this,ok?t("日志已导出","日誌已匯出","Logs exported"):
+                t("无法导出日志","無法匯出日誌","Export failed"),Toast.LENGTH_SHORT).show();
+    }
+
+    void more(JSONObject item) {
         String key=item.optString("group");
         CharSequence[] options={t("插件详情","外掛詳情","Details"),t("从 ZIP 更新","從 ZIP 更新","Update from ZIP"),
                 t("设置 Git 更新源","設定 Git 更新來源","Set Git source"),t("移除插件","移除外掛","Remove plugin")};
@@ -329,6 +283,7 @@ public final class PluginActivity extends Activity {
                 String summary=reviewDetails(old,item,result.source());
                 runOnUiThread(() -> confirm(batch,summary));
             } catch(Exception failure) {
+                PluginJournal.add(this,PluginJournal.SYSTEM,PluginJournal.Event.UPDATE_FAILED);
                 batch.close();
                 runOnUiThread(() -> {
                     finishImport(null);
@@ -373,6 +328,20 @@ public final class PluginActivity extends Activity {
 
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
+        if(code==EXPORT) {
+            if(result!=RESULT_OK || !primary() || data==null || panel==null)return;
+            Uri uri=data.getData();
+            if(uri==null || !"content".equals(uri.getScheme())){exportResult(false);return;}
+            java.util.List<PluginJournal.Row> rows=panel.exportRows();
+            new Thread(()->{
+                try(OutputStream output=getContentResolver().openOutputStream(uri,"wt")) {
+                    if(output==null)throw new IOException();
+                    PluginJournal.export(output,rows);
+                }catch(Exception failure){runOnUiThread(()->exportResult(false));return;}
+                runOnUiThread(()->exportResult(true));
+            },"plugin-export").start();
+            return;
+        }
         if (code!=PICK) return;
         picking=false;
         if (result!=RESULT_OK || data==null || busy) return;
@@ -416,7 +385,10 @@ public final class PluginActivity extends Activity {
     private void finishImport(Exception failure) {
         busy=false;
         if (isDestroyed() || isFinishing()) return;
-        if (failure!=null) error(failure);
+        if (failure!=null) {
+            PluginJournal.add(this,PluginJournal.SYSTEM,PluginJournal.Event.IMPORT_FAILED);
+            error(failure);
+        }
         render();
     }
 
