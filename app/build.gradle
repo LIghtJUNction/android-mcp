@@ -9,8 +9,8 @@ android {
         applicationId 'io.github.lightjunction.androidmcp.core'
         minSdk 31
         targetSdk 36
-        versionCode 12
-        versionName '1.6.0'
+        versionCode 13
+        versionName '1.6.1'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

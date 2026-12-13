@@ -188,6 +188,8 @@ public final class PluginActivity extends Activity {
                     () -> io.github.lightjunction.androidmcp.core.control.SecondaryApps.edit(this)));
         } catch (IllegalStateException unsupported) {
             source(t("此设备没有可识别的 ARM64 GKI","此裝置沒有可識別的 ARM64 GKI","No supported ARM64 GKI detected"));
+            if (KernelRoot.bundled(this)) actions(button(t("副屏应用","副螢幕應用","Secondary apps"),
+                    () -> io.github.lightjunction.androidmcp.core.control.SecondaryApps.edit(this)));
         }
         if (!PluginStore.localOnly(this)) toggle(t("允许 MCP 管理插件","允許 MCP 管理外掛","Allow MCP management"),PluginStore.remote(this),
                 () -> PluginStore.remote(this,!PluginStore.remote(this)));

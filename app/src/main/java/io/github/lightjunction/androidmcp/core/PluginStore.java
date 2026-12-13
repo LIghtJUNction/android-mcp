@@ -345,8 +345,10 @@ public final class PluginStore {
         String action = data.getString("action");
         if ("snapshot".equals(action)) {
             JSONObject state = snapshot(c);
-            if (localOnly(c) || prefs(c).contains("_secondary_local"))
-                state.put("secondaryApps", io.github.lightjunction.androidmcp.core.control.SecondaryApps.allowed(c));
+            if (KernelRoot.bundled(c) && !KernelRoot.enabled(c))
+                state.put("secondaryApps",new JSONArray());
+            else if (KernelRoot.enabled(c) || prefs(c).contains("_secondary_local"))
+                state.put("secondaryApps",io.github.lightjunction.androidmcp.core.control.SecondaryApps.allowed(c));
             return state;
         }
         if (!remote(c)) return new JSONObject().put("error","Plugin management disabled on phone");
