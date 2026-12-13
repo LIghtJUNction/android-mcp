@@ -27,8 +27,13 @@ final class SecondarySelection {
         if (!eligible.containsAll(targets)) throw new IllegalArgumentException();
         if (targets.isEmpty()) return;
         if (action == Bulk.NONE) chosen.removeAll(targets);
-        else AccessScope.mark(chosen, targets, action == Bulk.INVERT);
+        else if (action == Bulk.ALL) chosen.addAll(targets);
+        else for (String pkg : targets) toggle(pkg);
         automatic = action == Bulk.ALL && !filtered && targets.equals(eligible);
+    }
+
+    static boolean matches(String pkg, String label, String needle) {
+        return pkg.toLowerCase(Locale.ROOT).contains(needle) || label.toLowerCase(Locale.ROOT).contains(needle);
     }
 
     boolean automatic() { return automatic; }

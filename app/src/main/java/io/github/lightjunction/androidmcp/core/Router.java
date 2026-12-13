@@ -36,7 +36,6 @@ final class Router implements Handler {
         }
     }
 
-    AppEndpoints apps;
     Supplier<Map<String, Router>> plugins;
     private Set<String> aliases = Set.of();
 
@@ -50,7 +49,7 @@ final class Router implements Handler {
 
     private String aliasScope(String key, String canonical) {
         String group = key.substring(4);
-        if (!aliases.contains(group)) return null;
+        if (group.equals("accessibility") || !aliases.contains(group)) return null;
         String alias = canonical.substring(4);
         // Reserve entire built-in namespaces, including multi-part names like virtual_camera.
         for (String reserved : groups.keySet())

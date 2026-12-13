@@ -1,6 +1,5 @@
 package io.github.lightjunction.androidmcp.core;
 
-import io.github.lightjunction.androidmcp.core.control.AccessTools;
 import io.github.lightjunction.androidmcp.core.control.ControlLink;
 import io.github.lightjunction.androidmcp.core.control.GuideTools;
 import io.github.lightjunction.androidmcp.core.control.Takeover;
@@ -11,9 +10,14 @@ import io.github.lightjunction.androidmcp.sensors.ShellContext;
 import io.github.lightjunction.androidmcp.sensors.VirtualCamera;
 import android.os.*;
 import java.io.*;
-import org.json.JSONObject;
 
 public final class Main {
+    // Never silently broaden a retired single-app process to the complete MCP server.
+    static void validateOptions(String[] args) {
+        for (String arg : args) if (arg.startsWith("--app"))
+            throw new IllegalArgumentException("单应用主屏接口已移除，请在插件管理中配置副屏应用");
+    }
+
     public static void main(String[] args) throws Exception {
         if (android.os.Process.myUid() != 2000) throw new IllegalStateException("需要 Android shell");
         Looper.prepareMainLooper();
@@ -28,35 +32,11 @@ public final class Main {
                 init.getMethod("setMediaServiceManager", manager).invoke(null, manager.getConstructor().newInstance());
         }
         boolean http = java.util.Arrays.asList(args).contains("--http");
-        String selected = AppEndpoints.selected(args);
+        validateOptions(args);
         PluginEnvironment.configure(args,http);
         Router router = new Router();
         Takeover control = new Takeover(shell);
-        KernelPages.attach(control);
-        ScreenLease lease = new ScreenLease(shell);
-        router.onToolCall((name, params) -> {
-            control.begin(name,params);
-            lease.touch(name);
-        });
-        boolean requireKernel = java.util.Arrays.asList(args).contains("--lkm");
-        Router.Call ordinary = new ScreenGuard(ActionBudget.device(), control::accessibility, null, java.util.Set.of());
-        router.add("accessibility", AccessTools.catalog(), new Router.Call() {
-            private volatile KernelControl kernel;
-            public JSONObject invoke(String name, JSONObject params) throws Exception {
-                if (!requireKernel && !KernelRoot.selected()) return ordinary.invoke(name,params);
-                if (kernel == null) synchronized (this) {
-                    if (kernel == null) kernel = KernelControl.open(ActionBudget.device(),control::accessibility);
-                }
-                return kernel.invoke(name,params);
-            }
-        });
-        router.apps = new AppEndpoints(router, pkg -> ControlLink.call("access-enabled",
-                new JSONObject().put("package", pkg).toString()).getBoolean("enabled"));
-        if (selected != null) {
-            // A dedicated process does not initialize plugins or expose the full service.
-            serve(router.apps.bind(selected), http);
-            return;
-        }
+        router.onToolCall(control::begin);
         router.add("takeover",control.tools(),control::call);
         router.add("guide",GuideTools.catalog(),control::guide);
         if (Build.VERSION.SDK_INT >= 31) {

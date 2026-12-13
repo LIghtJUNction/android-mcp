@@ -54,16 +54,7 @@ public final class ControlProvider extends ContentProvider {
                 return result;
             }
             if ("guide".equals(method)) {
-                result.putString("state",GuideController.dispatch(data).toString());
-                return result;
-            }
-            if ("access-enabled".equals(method)) {
-                String pkg = AccessTools.packageName(data.getString("package"));
-                result.putString("state",new JSONObject().put("enabled", AccessApps.enabled(getContext()).contains(pkg)).toString());
-                return result;
-            }
-            if ("access".equals(method)) {
-                result.putString("state", AccessGate.dispatch(getContext(), data).toString());
+                result.putString("state",GuideController.dispatch(getContext(),data).toString());
                 return result;
             }
             JSONObject state = "poll".equals(method) ? ControlStore.poll(getContext(),data,result)

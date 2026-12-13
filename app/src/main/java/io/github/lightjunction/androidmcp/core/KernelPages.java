@@ -36,20 +36,5 @@ public final class KernelPages {
             throw new IllegalStateException("内核握手无效");
     }
 
-    private static volatile Takeover foreground;
-    static void attach(Takeover control) { foreground = control; }
-
-    public static JSONObject front(String pkg,String name,JSONObject original) throws Exception {
-        if (!name.matches("screen|click|input|scroll|back"))
-            throw new IllegalArgumentException("请使用可访问控件的索引操作");
-        Takeover control = foreground;
-        if (control == null || !KernelRoot.selected())
-            throw new IllegalStateException("请先连接内核模块");
-        JSONObject args = new JSONObject(original.toString()).put("package",pkg);
-        control.begin("accessibility_"+name,args);
-        // The calling adapter owns the one-use ticket and rate limits for this wrapped action.
-        return control.accessibility(name,args);
-    }
-
     private KernelPages() {}
 }

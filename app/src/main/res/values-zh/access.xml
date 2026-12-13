@@ -1,4 +1,0 @@
-<resources>
-    <string name="access_label">Android MCP 前台控制</string>
-    <string name="access_description">允许助手读取已启用应用的前台界面，点击、输入、滚动和返回。助手还可以临时标记和放大主屏、显示提示并向你提问。在 Android MCP 的「无障碍」中设置应用范围。开启「允许 MCP 管理」后，已授权的客户端也可以更改全部可选应用的开关。可随时通过通知接管，或在系统设置中关闭服务。</string>
-</resources>

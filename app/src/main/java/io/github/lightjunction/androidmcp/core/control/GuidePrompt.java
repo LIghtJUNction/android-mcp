@@ -76,7 +76,7 @@ final class GuidePrompt extends Dialog {
         ui = Ui.of(service);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window window = getWindow();
-        window.setType(TYPE_ACCESSIBILITY_OVERLAY);
+        window.setType(TYPE_APPLICATION_OVERLAY);
         window.addFlags(FLAG_SECURE | FLAG_DIM_BEHIND);
         window.setDimAmount(.30f);
         window.setTitle("Android MCP");

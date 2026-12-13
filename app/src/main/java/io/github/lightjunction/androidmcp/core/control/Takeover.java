@@ -141,13 +141,7 @@ public final class Takeover implements Rpc.Handler {
             announce("Android MCP · " + label,-1,ttl*1000L);
             return;
         }
-        if (name.startsWith("guide_") || name.startsWith("takeover_") || name.equals("accessibility_status") || name.equals("plugin_list")) return;
-        if (name.startsWith("accessibility_")) {
-            String command = name.substring("accessibility_".length());
-            AccessTools.validate(command, params);
-            announce(accessLabel(command, params.optString("package","")), -1, 45_000);
-            return;
-        }
+        if (name.startsWith("guide_") || name.startsWith("takeover_") || name.equals("plugin_list")) return;
         String target = name.startsWith("ext_") ? name.split("_",3)[1] : "Android MCP";
         int id = -1;
         String action = switch (name.substring(name.lastIndexOf('_')+1)) {
@@ -161,20 +155,6 @@ public final class Takeover implements Rpc.Handler {
             default -> "执行操作";
         };
         announce(target + " · " + action,id,id > 0 ? 300_000 : 45_000);
-    }
-
-    static String accessLabel(String command, String pkg) {
-        if (command.equals("apps")) return "无障碍 · 查看应用范围";
-        if (command.equals("set")) return "无障碍 · 管理应用范围";
-        String action = switch (command) {
-            case "screen" -> "查看页面";
-            case "click" -> "点击控件";
-            case "input" -> "编辑内容";
-            case "scroll" -> "滚动页面";
-            case "back" -> "返回";
-            default -> throw new IllegalArgumentException("未知无障碍操作");
-        };
-        return app(pkg) + " · 无障碍" + action;
     }
 
     public long sensorGrant() {
@@ -197,29 +177,6 @@ public final class Takeover implements Rpc.Handler {
                 .put("epoch",state.getLong("epoch")));
         if (result.has("guideError")) throw new IllegalStateException(result.getString("guideError"));
         if (!name.equals("status")) check();
-        return result;
-    }
-
-    public JSONObject accessibility(String name, JSONObject args) throws Exception {
-        if (Build.VERSION.SDK_INT < 31) throw new IllegalStateException("无障碍控制需要 Android 12 或更高版本");
-        AccessTools.validate(name, args);
-        boolean status = "status".equals(name);
-        if (!status) {
-            if (epoch() < 0) throw new Paused();
-            if (!AccessTools.management(name)) FocusedWindow.requireOrdinary(args.getString("package"));
-        }
-        JSONObject result;
-        try {
-            result = ControlLink.call("access", new JSONObject().put("name",name).put("args",args)
-                    .put("owner",owner).put("epoch",epoch()).toString());
-        } catch (Exception failure) {
-            throw new IllegalStateException("无法确认无障碍操作结果，请先核对手机页面",failure);
-        }
-        if (result.has("accessError")) throw new IllegalStateException(result.getString("accessError"));
-        if ("screen".equals(name)) {
-            FocusedWindow.requireOrdinary(args.getString("package"));
-            check();
-        }
         return result;
     }
 

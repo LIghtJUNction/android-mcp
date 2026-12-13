@@ -229,10 +229,6 @@ final class ControlStore {
         } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
     }
 
-    static synchronized void checkAccess(Context c, String owner, long epoch, String label) {
-        AccessGate.checkGrant(load(c), owner, epoch, label);
-    }
-
     static synchronized JSONObject call(Context c, String method, JSONObject data) throws JSONException {
         if (method.equals("messages") || method.equals("reply")) return chat(c,method,data);
         ControlState state = load(c);

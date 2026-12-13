@@ -31,7 +31,6 @@ public final class GuideTools {
         if (p.has("color")) p.getJSONObject("color").put("pattern","^#[0-9a-fA-F]{6}$");
         if (p.has("shape")) p.getJSONObject("shape").put("enum",new JSONArray().put("path").put("rect").put("ellipse"))
                 .put("default","path");
-        if (p.has("scale")) range(p.getJSONObject("scale"),1.5,4).put("default",2);
         if (p.has("radius")) range(p.getJSONObject("radius"),0.04,0.48).put("default",0.15);
         if (p.has("points")) {
             JSONObject axis = range(new JSONObject().put("type","number"),0,1);
@@ -58,9 +57,7 @@ public final class GuideTools {
                     "!x:number !y:number !toX:number !toY:number color durationMs:integer"))
             .put(spec("spotlight",POSITION+"聚焦 x,y 周围，调暗其余区域。radius 为主屏短边的比例。",
                     "!x:number !y:number radius:number color durationMs:integer"))
-            .put(spec("zoom",POSITION+"临时以 x,y 为中心放大主屏，默认 2 倍。不会覆盖用户已有的放大设置。",
-                    "!x:number !y:number scale:number durationMs:integer"))
-            .put(spec("clear","移除本次引导的标记、提示和临时放大，保留问题。",""))
+            .put(spec("clear","移除本次引导的标记和提示，保留问题。",""))
             .put(spec("notify","在主屏短暂显示署名 Android MCP 的提示，不等待回复。请勿包含敏感信息。",
                     "!message durationMs:integer"))
             .put(spec("ask","在手机上请用户输入文字。"+ASK,"!question timeoutMs:integer"))
@@ -78,7 +75,6 @@ public final class GuideTools {
             case "draw" -> Set.of("points","shape","color","durationMs");
             case "arrow" -> Set.of("x","y","toX","toY","color","durationMs");
             case "spotlight" -> Set.of("x","y","radius","color","durationMs");
-            case "zoom" -> Set.of("x","y","scale","durationMs");
             case "notify" -> Set.of("message","durationMs");
             case "ask" -> Set.of("question","timeoutMs");
             case "choose" -> Set.of("question","options","multiple","timeoutMs");
@@ -93,7 +89,6 @@ public final class GuideTools {
             throw new IllegalArgumentException("color 应为 #RRGGBB");
         if (a.has("durationMs")) duration(a,"durationMs",1000,30000);
         if (a.has("timeoutMs")) duration(a,"timeoutMs",10000,180000);
-        if (a.has("scale")) number(a,"scale",1.5,4);
         if (a.has("radius")) number(a,"radius",0.04,0.48);
         if (keys.contains("x")) {
             double x = number(a,"x",0,1), y = number(a,"y",0,1);

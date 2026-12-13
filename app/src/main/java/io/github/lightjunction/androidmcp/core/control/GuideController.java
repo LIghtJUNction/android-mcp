@@ -1,6 +1,8 @@
 package io.github.lightjunction.androidmcp.core.control;
 
-import android.accessibilityservice.AccessibilityService;
+import android.hardware.display.DisplayManager;
+import android.hardware.input.InputManager;
+import android.provider.Settings;
 import android.content.*;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -16,11 +18,10 @@ import static android.view.WindowManager.LayoutParams.*;
 /** All window operations and reply transitions are serialized on the APK main thread. */
 public final class GuideController {
     private static volatile GuideController current;
-    private final AccessibilityService service;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private final Context service;
     private final WindowManager windows;
     private final GuideSession session = new GuideSession(SystemClock::elapsedRealtime);
-    private final GuideZoom zoom;
     private GuideCanvas canvas;
     private View banner;
     private long bannerUntil;
@@ -29,28 +30,12 @@ public final class GuideController {
         @Override public void onReceive(Context context, Intent intent) { reset(); }
     };
 
-    private GuideController(AccessibilityService service) {
-        this.service = service;
+    private GuideController(Context app) {
+        Display primary = app.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        if (primary == null) throw new IllegalStateException("主屏不可用");
+        service = app.createDisplayContext(primary).createWindowContext(TYPE_APPLICATION_OVERLAY,null);
         windows = service.getSystemService(WindowManager.class);
-        zoom = new GuideZoom(service);
-        service.registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
-    }
-
-    public static void attach(AccessibilityService service) {
-        if (current != null) disconnect(current.service);
-        current = new GuideController(service);
-    }
-
-    public static void interrupt(AccessibilityService service) {
-        if (current != null && current.service == service) current.reset();
-    }
-
-    public static void disconnect(AccessibilityService service) {
-        GuideController guide = current;
-        if (guide == null || guide.service != service) return;
-        current = null;
-        guide.reset();
-        service.unregisterReceiver(guide.screenOff);
+        app.registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
     }
 
     static void changed(ControlState state) {
@@ -59,33 +44,36 @@ public final class GuideController {
         String owner = state.owner;
         long epoch = state.epoch;
         boolean paused = !ControlState.AUTO.equals(state.mode);
-        guide.main.post(() -> {
+        MAIN.post(() -> {
             if (guide == current && (paused || !guide.session.belongs(owner,epoch))) guide.reset();
         });
     }
 
-    static JSONObject dispatch(JSONObject request) throws JSONException {
+    static JSONObject dispatch(Context context, JSONObject request) throws JSONException {
         try {
             String name = request.getString("name");
             JSONObject args = request.getJSONObject("args");
             GuideTools.validate(name,args);
-            GuideController guide = current;
-            if (guide == null) {
-                if ("status".equals(name)) return new JSONObject().put("connected",false).put("ready",false);
-                throw new IllegalStateException("请先在手机上开启 Android MCP 无障碍服务");
-            }
+            Context app = context.getApplicationContext();
             long deadline = SystemClock.elapsedRealtime()+3000;
             FutureTask<JSONObject> task = new FutureTask<>(() -> {
-                if (current != guide || SystemClock.elapsedRealtime() >= deadline)
-                    throw new IllegalStateException("引导请求超时或服务已断开");
+                if (SystemClock.elapsedRealtime() >= deadline)
+                    throw new IllegalStateException("引导请求超时");
+                if (!Settings.canDrawOverlays(app)) {
+                    if (current != null) current.reset();
+                    if ("status".equals(name)) return new JSONObject().put("connected",false).put("ready",false);
+                    throw new IllegalStateException("请在手机上允许 Android MCP 显示悬浮窗");
+                }
+                if (current == null) current = new GuideController(app);
+                GuideController guide = current;
                 try {
                     return guide.run(name,args,request.getString("owner"),request.getLong("epoch"));
                 } catch (IllegalArgumentException | IllegalStateException error) {
                     return new JSONObject().put("guideError",error.getMessage() == null ? "引导未完成" : error.getMessage());
                 } finally { guide.schedule(); }
             });
-            if (Looper.myLooper() == guide.main.getLooper()) task.run();
-            else guide.main.post(task);
+            if (Looper.myLooper() == MAIN.getLooper()) task.run();
+            else MAIN.post(task);
             try { return task.get(3,TimeUnit.SECONDS); }
             finally { task.cancel(false); }
         } catch (IllegalArgumentException | IllegalStateException failure) {
@@ -96,6 +84,7 @@ public final class GuideController {
     }
 
     private void check(String owner, long epoch, int ttl) {
+        if (!Settings.canDrawOverlays(service)) throw new IllegalStateException("请允许 Android MCP 显示悬浮窗");
         if (current != this || !DeviceState.interactive(service)
                 || !service.getSystemService(UserManager.class).isUserForeground())
             throw new IllegalStateException("请先切换到当前用户并解锁手机");
@@ -111,8 +100,7 @@ public final class GuideController {
             try { check(owner,epoch,0); } catch (IllegalStateException denied) { ready = false; }
             return new JSONObject().put("connected",true).put("ready",ready)
                     .put("displayId",0).put("width",bounds.width()).put("height",bounds.height())
-                    .put("waiting",session.belongs(owner,epoch) && session.waiting())
-                    .put("zoomed",zoom.active());
+                    .put("waiting",session.belongs(owner,epoch) && session.waiting());
         }
         check(owner,epoch,0);
         prune();
@@ -125,8 +113,6 @@ public final class GuideController {
             return result;
         }
         if (session.waiting()) throw new IllegalStateException("已有待答问题，请等待用户回答或先撤回");
-        if (zoom.active() && !name.equals("notify"))
-            throw new IllegalStateException("请先结束临时放大，再绘图或提问");
         boolean question = GuideTools.question(name);
         int ttl = question ? args.optInt("timeoutMs",GuideTools.QUESTION_MS)
                 : args.optInt("durationMs",GuideTools.VISUAL_MS);
@@ -148,13 +134,9 @@ public final class GuideController {
                 } catch (RuntimeException failed) {
                     session.status(id,true);
                     dismissFinished();
-                    throw new IllegalStateException("无法在主屏显示问题，请检查无障碍服务",failed);
+                    throw new IllegalStateException("无法在主屏显示问题，请检查悬浮窗权限",failed);
                 }
                 return pending;
-            }
-            case "zoom" -> {
-                zoom.start(bounds,args,until);
-                removeCanvas();
             }
             case "notify" -> {
                 removeBanner();
@@ -187,9 +169,12 @@ public final class GuideController {
         return new JSONObject().put("status","shown").put("displayId",0).put("durationMs",ttl);
     }
 
-    private static WindowManager.LayoutParams overlay(int size) {
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(size,size,TYPE_ACCESSIBILITY_OVERLAY,
+    private WindowManager.LayoutParams overlay(int size) {
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(size,size,TYPE_APPLICATION_OVERLAY,
                 FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);
+        // A banner and canvas can overlap. Keep their combined opacity below the system touch limit.
+        float limit = service.getSystemService(InputManager.class).getMaximumObscuringOpacityForTouch();
+        params.alpha = Math.max(0f,1f - (float)Math.sqrt(1f - limit) - .01f);
         params.setTitle("Android MCP");
         return params;
     }
@@ -231,7 +216,6 @@ public final class GuideController {
     private JSONObject cleared() throws JSONException {
         removeCanvas();
         removeBanner();
-        zoom.stop();
         return new JSONObject().put("status","cleared");
     }
 
@@ -242,13 +226,12 @@ public final class GuideController {
     }
 
     private void reset() {
-        main.removeCallbacks(tick);
+        MAIN.removeCallbacks(tick);
         endNotice();
         session.reset();
         dismissFinished();
         removeCanvas();
         removeBanner();
-        try { zoom.stop(); } catch (RuntimeException ignored) { /* system service disconnected */ }
     }
 
     private void prune() throws JSONException {
@@ -257,7 +240,6 @@ public final class GuideController {
         dismissFinished();
         if (banner != null && bannerUntil <= now) removeBanner();
         if (canvas != null && canvas.prune(now)) removeCanvas();
-        zoom.prune(now);
     }
 
     private final Runnable tick = () -> {
@@ -270,11 +252,11 @@ public final class GuideController {
     };
 
     private boolean visible() {
-        return canvas != null || banner != null || zoom.active() || session.waiting();
+        return canvas != null || banner != null || session.waiting();
     }
 
     private void schedule() {
-        main.removeCallbacks(tick);
+        MAIN.removeCallbacks(tick);
         if (session.owner() == null) return;
         long now = SystemClock.elapsedRealtime();
         long next = session.deadline();
@@ -283,11 +265,10 @@ public final class GuideController {
             next = Math.min(next,now+2000);
             if (canvas != null) next = Math.min(next,canvas.deadline());
             if (banner != null) next = Math.min(next,bannerUntil);
-            if (zoom.active()) next = Math.min(next,zoom.deadline());
         } else {
             endNotice();
             if (!session.retained()) { session.reset(); return; }
         }
-        main.postDelayed(tick,Math.max(1,next-now));
+        MAIN.postDelayed(tick,Math.max(1,next-now));
     }
 }

@@ -33,14 +33,15 @@ public final class GuideTest {
             if (schema.getJSONArray("required").length() > 0)
                 reject(() -> GuideTools.validate(name,new JSONObject()));
         }
-        check(names.equals(Set.of("status","draw","arrow","spotlight","zoom","notify","ask","choose",
+        check(names.equals(Set.of("status","draw","arrow","spotlight","notify","ask","choose",
                 "result","clear","cancel")));
         for (String name : new String[]{"status","clear"}) GuideTools.validate(name,new JSONObject());
-        GuideTools.validate("zoom",point(0,1).put("scale",4).put("durationMs",1000));
+        GuideTools.validate("spotlight",point(0,1).put("durationMs",1000));
+        reject(() -> GuideTools.validate("zoom",point(0,1)));
         GuideTools.validate("spotlight",point(.25,.8).put("color","#abcDF0").put("radius",.48));
         GuideTools.validate("arrow",point(0,0).put("toX",1).put("toY",0));
         reject(() -> GuideTools.validate("zoom",point(.1,.5).put("scale",8)));
-        reject(() -> GuideTools.validate("zoom",point(-.01,.5)));
+        reject(() -> GuideTools.validate("spotlight",point(-.01,.5)));
         reject(() -> GuideTools.validate("spotlight",point(0,1.1)));
         reject(() -> GuideTools.validate("spotlight",point(.5,.5).put("x","0")));
         reject(() -> GuideTools.validate("spotlight",point(.5,.5).put("radius",.5)));
@@ -48,7 +49,7 @@ public final class GuideTest {
         reject(() -> GuideTools.validate("arrow",point(0,0).put("toX",1)));
         reject(() -> GuideTools.validate("spotlight",point(0,0).put("color","#00000000")));
         for (Object bad : new Object[]{0,-1,30001,1000.5,"3000",JSONObject.NULL})
-            reject(() -> GuideTools.validate("zoom",point(0,1).put("durationMs",bad)));
+            reject(() -> GuideTools.validate("spotlight",point(0,1).put("durationMs",bad)));
         JSONArray trail = new JSONArray().put(point(.1,.2)).put(point(.5,.7));
         JSONObject path = new JSONObject().put("points",trail);
         for (String shape : new String[]{"ellipse","rect","path"}) GuideTools.validate("draw",path.put("shape",shape));

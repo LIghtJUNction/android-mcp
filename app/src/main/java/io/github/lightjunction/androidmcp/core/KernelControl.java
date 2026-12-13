@@ -23,14 +23,6 @@ final class KernelControl implements Router.Call {
 
     interface Transport { void exchange(byte[] frame) throws Exception; }
 
-    static KernelControl open(ActionBudget budget, Router.Call android) throws Exception {
-        return new KernelControl(budget, android, KernelRoot::exchange);
-    }
-
-    KernelControl(ActionBudget budget, Router.Call android, Transport transport) throws Exception {
-        this(budget, android, transport, "foreground");
-    }
-
     KernelControl(ActionBudget budget, Router.Call android, Transport transport, String channel) throws Exception {
         this.channel = channel;
         this.budget = budget;
@@ -72,11 +64,6 @@ final class KernelControl implements Router.Call {
     @Override public JSONObject invoke(String name, JSONObject args) throws Exception {
         if (!busy.compareAndSet(false,true)) throw new IllegalStateException("内核控制忙，请稍后重新读屏");
         try {
-            if (name.equals("status")) {
-                exchange(PING,new byte[32],0,null,null);
-                return android.invoke(name,args).put("backend","lkm").put("abi",ABI);
-            }
-            if (name.equals("apps") || name.equals("set")) return android.invoke(name,args);
             String pkg = args.getString("package");
             byte[] scope = MessageDigest.getInstance("SHA-256")
                     .digest((channel + "/" + pkg + "/" + Takeover.epoch()).getBytes(US_ASCII));

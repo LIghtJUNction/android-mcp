@@ -5,6 +5,9 @@ import java.util.*;
 public final class SecondarySelectionTest {
     private static void check(boolean value) { if (!value) throw new AssertionError(); }
     public static void main(String[] args) {
+        check(SecondarySelection.matches("org.demo.Mail","邮箱","mail"));
+        check(SecondarySelection.matches("org.demo.Mail","邮箱","邮箱"));
+        check(!SecondarySelection.matches("org.demo.Mail","邮箱","calendar"));
         Set<String> apps=Set.of("a","b","c");
         SecondarySelection current=new SecondarySelection(apps,null);
         check(current.automatic() && current.chosen.equals(apps));

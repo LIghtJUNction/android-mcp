@@ -4,13 +4,15 @@ android {
     namespace 'io.github.lightjunction.androidmcp.core'
     compileSdk 36
     buildFeatures { aidl true }
+    // The obsolete primary-window parser is retained only for host-side fixture tests.
+    sourceSets.main.java.exclude '**/control/FocusedWindow.java'
     buildToolsVersion '35.0.0'
     defaultConfig {
         applicationId 'io.github.lightjunction.androidmcp.core'
         minSdk 31
         targetSdk 36
-        versionCode 15
-        versionName '1.6.3'
+        versionCode 16
+        versionName '1.7.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

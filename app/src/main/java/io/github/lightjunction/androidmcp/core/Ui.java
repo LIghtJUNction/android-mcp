@@ -126,7 +126,6 @@ public final class Ui {
     // access grant check. Translate only for display, never mutate the wire data.
     public String app(String name) {
         return switch (name) {
-            case "无障碍" -> t(name,"無障礙","Accessibility");
             default -> name;
         };
     }

@@ -40,7 +40,6 @@ public final class McpServer implements Closeable {
     private final Map<String, Rpc> endpoints = new HashMap<>();
     private final Set<String> appPaths = new HashSet<>();
     private final LocalOAuth oauth;
-    private final AppEndpoints apps;
     private final String name, version;
     private final int port;
     private final byte[] auth;
@@ -65,7 +64,6 @@ public final class McpServer implements Closeable {
         this.port = port;
         this.name = name;
         this.version = version;
-        apps = handler instanceof Router root ? root.apps : null;
         this.auth = ("Bearer " + token).getBytes(US_ASCII);
         endpoints.put("/mcp", new Rpc(handler, name, version, () -> closed));
         if (handler instanceof Router router) {
@@ -228,10 +226,6 @@ public final class McpServer implements Closeable {
             throw new InvalidRequest("400 Bad Request");
         String method = request[0], path = request[1];
         Rpc rpc = endpoints.get(path);
-        if (rpc == null && apps != null) {
-            Rpc.Handler scope = apps.path(path);
-            if (scope != null) rpc = new Rpc(scope, name, version, () -> closed);
-        }
         if (rpc == null && (oauth == null || !oauth.handles(path))) throw new InvalidRequest("404 Not Found");
         Map<String,String> fields = new HashMap<>();
         for (int i = 1; i < lines.length; i++) {

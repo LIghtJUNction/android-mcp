@@ -17,7 +17,7 @@ import org.json.JSONArray;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
-/** The phone owns secondary-display grants independently of foreground accessibility. */
+/** Only the local phone UI edits secondary display grants. */
 public final class SecondaryApps {
     private static final String PACKAGES = "packages";
     private static SharedPreferences settings(Context c) {
@@ -50,7 +50,7 @@ public final class SecondaryApps {
         }
         long now=SystemClock.elapsedRealtime();
         if (available==null || now>=refreshAt) {
-            available=Set.copyOf(AccessApps.catalog(app,false).keySet());
+            available=Set.copyOf(SecondaryCatalog.catalog(app,false).keySet());
             refreshAt=now+60_000;
         }
         return available;
@@ -69,7 +69,7 @@ public final class SecondaryApps {
         if (!primary(activity)) return;
         new Thread(() -> {
             try {
-                var names=AccessApps.catalog(activity.getApplicationContext());
+                var names=SecondaryCatalog.catalog(activity.getApplicationContext());
                 activity.runOnUiThread(() -> {
                     if (primary(activity)) new Picker(activity,names).show();
                 });
@@ -110,7 +110,7 @@ public final class SecondaryApps {
         void filter() {
             String search=needle();
             visible.clear();
-            for (String pkg:order) if (AccessScope.matches(pkg,names.get(pkg),search)) visible.add(pkg);
+            for (String pkg:order) if (SecondarySelection.matches(pkg,names.get(pkg),search)) visible.add(pkg);
             update();
         }
 

@@ -1,5 +1,0 @@
-<resources>
-    <bool name="access_supported">false</bool>
-    <string name="access_label">Android MCP foreground control</string>
-    <string name="access_description">An assistant can read, tap, type, scroll and go back in enabled foreground apps. The assistant can also draw temporary marks, magnify the display and ask questions. Choose apps in Android MCP under Accessibility. With Allow MCP management on, authorized clients can also change access for any listed app. Take over from the notification or turn off the service in system settings.</string>
-</resources>

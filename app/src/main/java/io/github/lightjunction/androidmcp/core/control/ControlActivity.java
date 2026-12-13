@@ -58,7 +58,7 @@ public final class ControlActivity extends Activity {
     private Button pip, approval;
     private PhoneConsent.Pending pending;
     private TextView title, label, message, hint;
-    private Button action, cancel, permission, access, plugins;
+    private Button action, cancel, permission, plugins;
     private boolean resumed, manual, obscured;
     private long epoch, armedAt;
 
@@ -178,11 +178,6 @@ public final class ControlActivity extends Activity {
             plugins.setOnClickListener(v -> {
                 if (local() && !compact && !isInPictureInPictureMode())
                     startActivity(new Intent(this,io.github.lightjunction.androidmcp.core.PluginActivity.class));
-            });
-            access = button(footer,false);
-            access.setOnClickListener(v -> {
-                if (local() && !compact && !isInPictureInPictureMode())
-                    startActivity(new Intent(this,AccessSettings.class));
             });
         }
         approval = button(footer,false);
@@ -472,10 +467,8 @@ public final class ControlActivity extends Activity {
             title.animate().alpha(1f).translationY(0).setDuration(260).start();
         }
         boolean resting = !active && !waiting && !manual;
-        if (access != null) {
-            access.setVisibility(!compact && (resting || manual && armedAt == 0 && !moving) ? View.VISIBLE : View.GONE);
-            plugins.setVisibility(access.getVisibility());
-            show(access, AccessSettings.summary(this));
+        if (plugins != null) {
+            plugins.setVisibility(!compact && (resting || manual && armedAt == 0 && !moving) ? View.VISIBLE : View.GONE);
         }
         pending = PhoneConsent.first();
         boolean available = standby.update(phone && started && "auto".equals(mode) && !moving
