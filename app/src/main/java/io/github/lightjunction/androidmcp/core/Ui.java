@@ -142,6 +142,9 @@ public final class Ui {
             case "滚动页面" -> t(action,"捲動頁面","Scrolling");
             case "点击控件" -> t(action,"點按控制項","Tapping");
             case "打开应用" -> t(action,"開啟應用程式","Opening app");
+            case "请求夺舍" -> t(action,"請求奪舍","Requesting display transfer");
+            case "移至副屏" -> t(action,"移至副螢幕","Moving to a secondary display");
+            case "取消夺舍" -> t(action,"取消奪舍","Cancelling display transfer");
             case "返回" -> t(action,"返回","Going back");
             case "提交任务" -> t(action,"提交工作","Submitting");
             case "读取手机定位" -> t(action,"讀取手機定位","Reading phone location");

@@ -169,6 +169,7 @@ final class ControlStore {
                 throw new IllegalStateException("无法保存控制状态");
         } catch (JSONException e) { throw new IllegalStateException(e); }
         rooms.sync(state);
+        TransferConsent.changed(c,state);
         GuideController.changed(state);
         ControlNotice.render(c,read(c));
     }
@@ -198,6 +199,12 @@ final class ControlStore {
         if (!DeviceState.interactive(c)) return;
         ControlState state = load(c);
         if (state.local(false,epoch,SystemClock.elapsedRealtime())) save(c,state);
+    }
+
+    static synchronized boolean permitsTransfer(Context c, TransferLedger.Key key) {
+        ControlState state = load(c);
+        return ControlState.AUTO.equals(state.mode) && state.epoch == key.epoch()
+                && state.movingUntil == 0 && (state.until <= 0 || key.owner().equals(state.owner));
     }
 
     private static final String GUIDE = "Android MCP · 屏幕引导";

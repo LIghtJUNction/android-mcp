@@ -53,6 +53,10 @@ public final class ControlProvider extends ContentProvider {
                 result.putString("state",state.toString());
                 return result;
             }
+            if ("transfer".equals(method)) {
+                result.putString("state",TransferConsent.dispatch(getContext(),data).toString());
+                return result;
+            }
             if ("guide".equals(method)) {
                 result.putString("state",GuideController.dispatch(getContext(),data).toString());
                 return result;

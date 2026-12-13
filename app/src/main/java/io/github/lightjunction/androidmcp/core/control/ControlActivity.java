@@ -55,7 +55,8 @@ public final class ControlActivity extends Activity {
     private TextView status;
     private boolean started;
 
-    private Button pip, approval, checkTitle;
+    private Button pip, approval, checkTitle, transfer, transferSettings;
+    private TransferConsent.Pending transferRequest;
     private PreviewTitle review;
     private PhoneConsent.Pending pending;
     private TextView title, label, message, hint;
@@ -132,6 +133,13 @@ public final class ControlActivity extends Activity {
         title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         label = line(header,15,muted,5);
         message = line(header,16,ink,8);
+        transfer = button(header,false);
+        transfer.setVisibility(View.GONE);
+        transfer.setOnClickListener(v -> {
+            if (!local() || compact || isInMultiWindowMode() || transferRequest == null
+                    || transferRequest != TransferConsent.pending(this)) return;
+            startActivity(new Intent(this,TransferConsentActivity.class).putExtra("id",transferRequest.id()));
+        });
         picker = new HorizontalScrollView(this);
         picker.setHorizontalScrollBarEnabled(false);
         picker.setVisibility(View.GONE);
@@ -187,6 +195,12 @@ public final class ControlActivity extends Activity {
                     startActivity(new Intent(this,io.github.lightjunction.androidmcp.core.PluginActivity.class));
             });
         }
+        transferSettings = button(footer,false);
+        transferSettings.setOnClickListener(v -> {
+            if (local() && !compact && !isInMultiWindowMode())
+                startActivity(new Intent(this,TransferConsentActivity.class)
+                        .setAction(TransferConsentActivity.SETTINGS));
+        });
         approval = button(footer,false);
         approval.setVisibility(View.GONE);
         approval.setOnClickListener(v -> {
@@ -491,9 +505,16 @@ public final class ControlActivity extends Activity {
         if (plugins != null) {
             plugins.setVisibility(!compact && (resting || manual && armedAt == 0 && !moving) ? View.VISIBLE : View.GONE);
         }
+        transferRequest = TransferConsent.pending(this);
+        boolean canTransfer = !compact && !moving && !isInMultiWindowMode() && armedAt == 0;
+        transfer.setVisibility(canTransfer && transferRequest != null ? View.VISIBLE : View.GONE);
+        if (transferRequest != null) show(transfer,ui.t("查看夺舍请求","查看奪舍請求","Review move request"));
+        transferSettings.setVisibility(canTransfer ? View.VISIBLE : View.GONE);
+        show(transferSettings,ui.t("夺舍 · ","奪舍 · ","App transfers · ")
+                + TransferConsentActivity.label(ui,TransferConsent.mode(this)));
         pending = PhoneConsent.first();
         boolean available = standby.update(phone && started && "auto".equals(mode) && !moving
-                && pending == null && !compact && !isInMultiWindowMode(),sleepNow);
+                && pending == null && transferRequest == null && !compact && !isInMultiWindowMode(),sleepNow);
         standbyNow.setVisibility(available ? View.VISIBLE : View.GONE);
         status.setVisibility(available ? View.GONE : View.VISIBLE);
         approval.setVisibility(pending != null && !compact && !moving ? View.VISIBLE : View.GONE);

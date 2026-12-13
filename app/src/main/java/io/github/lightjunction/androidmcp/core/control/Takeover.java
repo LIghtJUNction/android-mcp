@@ -116,6 +116,18 @@ public final class Takeover implements Rpc.Handler {
         if (current != null) validate(current.status());
     }
 
+    /** The active controller owns the request. Extensions cannot choose its identity or grant. */
+    public static JSONObject transfer(JSONObject data) throws Exception {
+        Takeover controller = current;
+        if (controller == null) throw new IllegalStateException("手机控制会话不可用");
+        check();
+        if (epoch() < 0) throw new Paused();
+        JSONObject result = controller.rpc("transfer",data.put("epoch",epoch()));
+        check();
+        if (controller != current) throw new Paused();
+        return result;
+    }
+
     public static long epoch() { return GRANT.get() == null ? -1 : GRANT.get(); }
     public static void clear() { GRANT.remove(); }
     public static Runnable guarded(Runnable task) {
@@ -142,6 +154,14 @@ public final class Takeover implements Rpc.Handler {
             return;
         }
         if (name.startsWith("guide_") || name.startsWith("takeover_") || name.equals("plugin_list")) return;
+        if (name.endsWith("_background_transfer_status")) return;
+        if (name.endsWith("_background_transfer_request") || name.endsWith("_background_transfer_apply")
+                || name.endsWith("_background_transfer_cancel")) {
+            String operation = name.endsWith("_request") ? "请求夺舍" :
+                    name.endsWith("_apply") ? "移至副屏" : "取消夺舍";
+            announce("Android MCP · " + operation,-1,45_000);
+            return;
+        }
         String target = name.startsWith("ext_") ? name.split("_",3)[1] : "Android MCP";
         int id = -1;
         String action = switch (name.substring(name.lastIndexOf('_')+1)) {
