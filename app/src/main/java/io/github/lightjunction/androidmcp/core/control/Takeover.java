@@ -20,6 +20,7 @@ public final class Takeover implements Rpc.Handler {
     private static final ThreadLocal<Long> GRANT = new ThreadLocal<>();
     private final String owner = UUID.randomUUID().toString();
     private final Context shell;
+    private final DisplayAudio audio;
     private final Map<Integer,String> displays = new ConcurrentHashMap<>();
     private final Map<Integer,Consumer<Surface>> outputs = new ConcurrentHashMap<>();
     private String previewTicket = "";
@@ -29,6 +30,7 @@ public final class Takeover implements Rpc.Handler {
 
     public Takeover(Context shell) {
         this.shell = shell;
+        audio = new DisplayAudio(shell);
         current = this;
         Executors.newSingleThreadScheduledExecutor(r -> new Thread(r,"android-mcp-handoff"))
                 .scheduleWithFixedDelay(this::poll,600,750,TimeUnit.MILLISECONDS);
@@ -248,12 +250,14 @@ public final class Takeover implements Rpc.Handler {
         if (current == null) return;
         current.outputs.put(id,output);
         current.displays.put(id,pkg);
+        current.audio.opened(id,pkg);
         current.announce(app(pkg) + " · 后台操作",id,ttl);
     }
 
     public static void closed(int id) {
         if (current == null || current.displays.remove(id) == null) return;
         current.outputs.remove(id);
+        current.audio.closed(id);
         Long previous = GRANT.get();
         try {
             JSONObject state = current.status();
@@ -288,6 +292,7 @@ public final class Takeover implements Rpc.Handler {
     private void poll() {
         if (displays.isEmpty() && !inventoryDirty) return;
         inventoryDirty = false;
+        audio.poll();
         try {
             Bundle response = ControlLink.exchange("poll",new JSONObject().put("owner",owner)
                     .put("displays",inventory())
@@ -302,7 +307,10 @@ public final class Takeover implements Rpc.Handler {
             if (epoch == attempted) return;
             attempted = epoch;
             boolean moved = false;
-            try { moved = move(id,epoch); }
+            try {
+                moved = move(id,epoch);
+                if (moved) audio.closed(id);
+            }
             finally { rpc("moved",new JSONObject().put("epoch",epoch).put("success",moved)); }
         } catch (Exception ignored) {
             inventoryDirty = true;

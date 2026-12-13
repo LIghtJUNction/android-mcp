@@ -19,8 +19,14 @@ public final class PluginStore {
     /** Optional factory ZIPs belong to this signed build only. Never reload a removed plugin. */
     public static synchronized void provision(Context c) {
         SharedPreferences p = prefs(c);
-        if (p.getBoolean("_provisioned",false)) return;
         try {
+            long build = c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode();
+            if (p.getLong("_factoryBuild",-1)==build) return;
+            if (p.getBoolean("_provisioned",false)) {
+                updateFactory(c,p);
+                save(p.edit().putLong("_factoryBuild",build));
+                return;
+            }
             String[] names = c.getAssets().list("factory-plugins");
             if (names!=null && names.length>0 && snapshot(c).getJSONArray("plugins").length()==0) {
                 try (Batch batch = new Batch(c)) {
@@ -36,9 +42,41 @@ public final class PluginStore {
                     batch.commit();
                 }
             }
-            save(p.edit().putBoolean("_provisioned",true));
+            save(p.edit().putBoolean("_provisioned",true).putLong("_factoryBuild",build));
         } catch(Exception error) {
             android.util.Log.e("AndroidMCP","Factory ZIP import failed",error);
+        }
+    }
+
+    // A signed host can upgrade a previously bundled digest. Never adopt an
+    // external source, reinstall a removed group or reset local preferences.
+    static boolean bundled(JSONObject previous, String pins) {
+        return previous != null && !previous.has("source") && "zip".equals(previous.optString("format"))
+                && previous.optString("sha256").matches("[0-9a-f]{64}")
+                && Arrays.asList(pins.split(",")).contains(previous.optString("sha256"));
+    }
+
+    private static void updateFactory(Context c, SharedPreferences prefs) throws Exception {
+        Properties pins = new Properties();
+        try (InputStream in = c.getAssets().open("factory-pins.properties")) { pins.load(in); }
+        catch (FileNotFoundException none) { return; }
+        try (Batch batch = new Batch(c)) {
+            boolean changed = false;
+            for (String group : pins.stringPropertyNames()) {
+                if (!group.matches(GROUP) || !prefs.contains(group)) continue;
+                JSONObject old = new JSONObject(prefs.getString(group,""));
+                if (!bundled(old,pins.getProperty(group))) continue;
+                try (InputStream in = c.getAssets().open("factory-plugins/" + group + ".zip")) {
+                    PluginArchive next = PluginArchive.read(in);
+                    JSONObject record = next.record();
+                    if (!group.equals(record.getString("group"))) throw new IOException("Factory group mismatch");
+                    if (record.getLong("versionCode") <= old.getLong("versionCode")) continue;
+                    if (!old.optString("configSchema","[]").equals(record.optString("configSchema","[]"))) continue;
+                    batch.add(next);
+                    changed = true;
+                }
+            }
+            if (changed) batch.commit();
         }
     }
 

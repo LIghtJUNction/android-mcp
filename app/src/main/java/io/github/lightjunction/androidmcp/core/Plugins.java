@@ -94,7 +94,8 @@ final class Plugins {
         final JSONArray availableTools = new JSONArray();
         private Object adapter;
         private Method method;
-        private boolean busy, retired;
+        private final Set<String> inFlight = new HashSet<>();
+        private boolean byPackage, retired;
 
         private Instance(Router router, Object adapter) {
             this.router = router;
@@ -102,10 +103,13 @@ final class Plugins {
         }
 
         private JSONObject invoke(String name, JSONObject args) throws Exception {
+            // Only explicitly concurrent adapters may run calls for different apps.
+            // An unscoped call is exclusive, including while scoped calls are draining.
+            String key = byPackage && args.opt("package") instanceof String pkg ? pkg : "";
             synchronized (this) {
                 if (retired) throw new IllegalStateException("Plugin changed");
-                if (busy) throw new IllegalStateException("插件正在执行上一步，请稍后核对页面");
-                busy = true;
+                if (inFlight.contains("") || (key.isEmpty() && !inFlight.isEmpty()) || !inFlight.add(key))
+                    throw new IllegalStateException("插件正在执行上一步，请稍后核对页面");
             }
             try {
                 return (JSONObject) method.invoke(adapter, name, args);
@@ -114,8 +118,8 @@ final class Plugins {
                 throw failure;
             } finally {
                 synchronized (this) {
-                    busy = false;
-                    if (retired) release();
+                    inFlight.remove(key);
+                    if (retired && inFlight.isEmpty()) release();
                 }
             }
         }
@@ -123,7 +127,7 @@ final class Plugins {
         @Override public synchronized void close() {
             if (retired) return;
             retired = true;
-            if (!busy) release();
+            if (inFlight.isEmpty()) release();
         }
 
         private void release() {
@@ -204,6 +208,14 @@ final class Plugins {
             // Trusted adapters know their actual targets and any intermediate actions.
             Method bind = type.getMethod("bindActionBudget", ToLongFunction.class);
             bind.invoke(adapter, (ToLongFunction<Map<String,Object>>)budget::reserveStep);
+            try {
+                Method optIn = type.getMethod("parallelByPackage");
+                if (optIn.getReturnType() != Boolean.TYPE || Modifier.isStatic(optIn.getModifiers()))
+                    throw new IllegalArgumentException("Expected public boolean parallelByPackage()");
+                instance.byPackage = Boolean.TRUE.equals(optIn.invoke(adapter));
+            } catch (NoSuchMethodException serial) {
+                // API v1 defaults to a single active invocation.
+            }
         } catch (NoSuchMethodException legacy) {
             dispatch = new ScreenGuard(budget, dispatch, pkg, pageTools);
         }
