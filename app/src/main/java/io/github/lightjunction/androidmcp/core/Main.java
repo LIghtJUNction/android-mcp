@@ -4,6 +4,10 @@ import io.github.lightjunction.androidmcp.core.control.AccessTools;
 import io.github.lightjunction.androidmcp.core.control.GuideTools;
 import io.github.lightjunction.androidmcp.core.control.Takeover;
 import android.content.Context;
+import io.github.lightjunction.androidmcp.sensors.LocationControl;
+import io.github.lightjunction.androidmcp.sensors.SensorTools;
+import io.github.lightjunction.androidmcp.sensors.ShellContext;
+import io.github.lightjunction.androidmcp.sensors.VirtualCamera;
 import android.os.*;
 import java.io.*;
 
@@ -26,6 +30,22 @@ public final class Main {
         Takeover control = new Takeover(shell);
         router.add("takeover",control.tools(),control::call);
         router.add("guide",GuideTools.catalog(),control::guide);
+        if (Build.VERSION.SDK_INT >= 31) {
+            Context sensors = ShellContext.create(runtime,shell);
+            var locations = SensorTools.location(io.github.lightjunction.androidmcp.core.Schema::tool);
+            var cameras = SensorTools.camera(io.github.lightjunction.androidmcp.core.Schema::tool);
+            var location = new LocationControl(sensors,control::location,Takeover::check);
+            var camera = new VirtualCamera(sensors,control::sensorGrant);
+            router.add("location",locations,(name,params) -> {
+                SensorTools.validate(locations,name,params);
+                return location.call(name,params);
+            });
+            router.add("virtual_camera",cameras,(name,params) -> {
+                SensorTools.validate(cameras,name,params);
+                return camera.call(name,params);
+            });
+            Runtime.getRuntime().addShutdownHook(new Thread(camera::close));
+        }
         ScreenLease lease = new ScreenLease(shell);
         router.onToolCall((name, params) -> {
             control.begin(name,params);

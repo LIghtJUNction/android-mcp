@@ -145,6 +145,11 @@ public final class Ui {
             case "打开应用" -> t(action,"開啟應用程式","Opening app");
             case "返回" -> t(action,"返回","Going back");
             case "提交任务" -> t(action,"提交工作","Submitting");
+            case "读取手机定位" -> t(action,"讀取手機定位","Reading phone location");
+            case "切换手机定位" -> t(action,"切換手機定位","Changing location settings");
+            case "模拟 GPS 定位" -> t(action,"模擬 GPS 定位","Simulating GPS location");
+            case "使用虚拟摄像头" -> t(action,"使用虛擬攝影機","Using virtual camera");
+            case "切换虚拟摄像头输入" -> t(action,"切換虛擬攝影機輸入","Switching virtual camera source");
             case "屏幕引导" -> t(action,"螢幕引導","Screen guidance");
             case "执行操作" -> t(action,"執行操作","Working");
             case "后台操作" -> t(action,"背景操作","Working in background");

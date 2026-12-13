@@ -126,6 +126,19 @@ public final class Takeover implements Rpc.Handler {
 
     public void begin(String name, JSONObject params) throws Exception {
         clear();
+        if (name.startsWith("location_") || name.startsWith("virtual_camera_")) {
+            if (name.endsWith("_status") || name.endsWith("_stop") || name.equals("virtual_camera_frame")) return;
+            String label = switch (name) {
+                case "location_get" -> "读取手机定位";
+                case "location_set_enabled" -> "切换手机定位";
+                case "location_mock" -> "模拟 GPS 定位";
+                case "virtual_camera_set_source" -> "切换虚拟摄像头输入";
+                default -> "使用虚拟摄像头";
+            };
+            int ttl = Math.max(5,Math.min(300,params.optInt("durationSec",60)));
+            announce("Android MCP · " + label,-1,ttl*1000L);
+            return;
+        }
         if (name.startsWith("guide_") || name.startsWith("takeover_") || name.equals("accessibility_status") || name.equals("plugin_list")) return;
         if (name.startsWith("accessibility_")) {
             String command = name.substring("accessibility_".length());
@@ -160,6 +173,18 @@ public final class Takeover implements Rpc.Handler {
             default -> throw new IllegalArgumentException("未知无障碍操作");
         };
         return app(pkg) + " · 无障碍" + action;
+    }
+
+    public long sensorGrant() {
+        Long previous=GRANT.get();
+        try { validate(status()); return epoch(); }
+        finally { if (previous==null) clear(); else GRANT.set(previous); }
+    }
+
+    public JSONObject location(String name, JSONObject args) throws Exception {
+        JSONObject result=rpc("location",new JSONObject().put("name",name).put("args",args).put("epoch",epoch()));
+        if (result.has("locationError")) throw new IllegalStateException(result.getString("locationError"));
+        return result;
     }
 
     public JSONObject guide(String name, JSONObject args) throws Exception {

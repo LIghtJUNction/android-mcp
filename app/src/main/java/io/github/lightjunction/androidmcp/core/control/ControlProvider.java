@@ -27,6 +27,13 @@ public final class ControlProvider extends ContentProvider {
                         .put("appearance",io.github.lightjunction.androidmcp.core.Ui.of(getContext()).resolved()).toString());
                 return result;
             }
+            if ("location".equals(method) && android.os.Build.VERSION.SDK_INT >= 31) {
+                JSONObject state = io.github.lightjunction.androidmcp.sensors.MockGps.dispatch(getContext(),data,
+                        extras==null ? null : extras.getBinder("session"),io.github.lightjunction.androidmcp.core.Schema::tool,
+                        () -> ControlStore.read(getContext()),() -> ControlNotice.available(getContext(),false));
+                result.putString("state",state.toString());
+                return result;
+            }
             if ("guide".equals(method)) {
                 result.putString("state",GuideController.dispatch(data).toString());
                 return result;

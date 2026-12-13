@@ -45,6 +45,10 @@ Android 12 及以上设备安装框架后，就能读取已授权应用的前台
 </tr>
 </table>
 
+## 手机定位和虚拟摄像头
+
+用 `location_status` 查看定位开关和模拟权限。用 `virtual_camera_status` 检查设备能否注册独立镜头。支持的设备可在同一镜头 ID 下切换图片、视频、网络流或外部送帧。详见[定位和虚拟摄像头的调用示例](docs/sensors.md)。
+
 ## 主屏引导与问答
 
 在已解锁的 Android 12 或更高版本手机上开启 Android MCP 无障碍服务和操作状态通知。调用 `guide_status` 检查 `ready`、`width`、`height` 和 `waiting`。这些工具只显示在主屏，不切换副屏。手动接管时暂停引导。使用标准输入输出时保持同一个服务进程，HTTP 可使用主端点或 `/mcp/guide`。

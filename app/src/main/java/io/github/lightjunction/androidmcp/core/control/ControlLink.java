@@ -15,6 +15,7 @@ import org.json.JSONObject;
 public final class ControlLink {
     private static final String AUTHORITY = "io.github.lightjunction.androidmcp.core.control";
     private static final String PACKAGE = "com.android.shell";
+    private static final class Session { static final Binder TOKEN = new Binder(); }
 
     public static JSONObject call(String method,String data) throws Exception {
         if (Process.myUid() != 2000) throw new SecurityException("需要 Android shell");
@@ -35,7 +36,12 @@ public final class ControlLink {
             Method call = Class.forName("android.content.IContentProvider").getMethod("call",
                     AttributionSource.class,String.class,String.class,String.class,Bundle.class);
             AttributionSource source = new AttributionSource.Builder(Process.myUid()).setPackageName(PACKAGE).build();
-            Bundle result = (Bundle)call.invoke(provider,source,AUTHORITY,method,data,null);
+            Bundle extra = null;
+            if ("location".equals(method)) {
+                extra = new Bundle();
+                extra.putBinder("session",Session.TOKEN);
+            }
+            Bundle result = (Bundle)call.invoke(provider,source,AUTHORITY,method,data,extra);
             return result;
         } finally { release.invoke(manager,AUTHORITY,handle,0); }
     }
