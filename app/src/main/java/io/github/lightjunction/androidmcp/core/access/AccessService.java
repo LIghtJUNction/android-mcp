@@ -25,6 +25,7 @@ public final class AccessService extends AccessibilityService {
     private static volatile AccessService instance;
     private static final AtomicBoolean busy = new AtomicBoolean();
     private final AccessPage.Ticket ticket = new AccessPage.Ticket();
+    private final AccessPage.History history = new AccessPage.History();
     private volatile long interrupted;
 
     @Override protected void onServiceConnected() {
@@ -191,26 +192,27 @@ public final class AccessService extends AccessibilityService {
             collect(root, 0);
             byte[] hash = page.fingerprint();
             if ("screen".equals(name)) {
-                JSONObject result = page.screen(args, ticket.issue(hash, SystemClock.elapsedRealtime()));
+                JSONObject result = page.screen(args);
                 if (!root.equals(active())) throw changed();
                 guard();
-                return result;
+                return result.put("revision", ticket.issue(hash, SystemClock.elapsedRealtime(), result.getJSONArray("nodes")));
             }
-            ticket.consume(args.getString("revision"), hash, SystemClock.elapsedRealtime());
+            int index = "back".equals(name) ? -1 : page.index(args);
+            ticket.consume(args.getString("revision"), hash, SystemClock.elapsedRealtime(), index);
             boolean submitted;
             if ("back".equals(name)) {
                 if (!root.equals(active())) throw changed();
                 guard();
+                history.record(hash, name, -1, SystemClock.elapsedRealtime());
                 submitted = performGlobalAction(GLOBAL_ACTION_BACK);
             } else {
-                submitted = act(root, name, args);
+                submitted = act(root, name, args, hash, index);
             }
             if (!submitted) throw new IllegalStateException("应用未确认无障碍操作，请重新读取页面");
             return new JSONObject().put("package", pkg).put("submitted", true);
         }
 
-        private boolean act(AccessibilityNodeInfo root, String name, JSONObject args) throws JSONException {
-            int i = page.index(args);
+        private boolean act(AccessibilityNodeInfo root, String name, JSONObject args, byte[] hash, int i) throws JSONException {
             AccessPage.Node expected = page.node(i);
             AccessibilityNodeInfo n = handles.get(i);
             if (!expected.enabled()) throw new IllegalStateException("控件已禁用");
@@ -239,6 +241,7 @@ public final class AccessService extends AccessibilityService {
             }
             if (!root.equals(active()) || !n.refresh() || !expected.equals(describe(n))) throw changed();
             guard();
+            history.record(hash, Integer.toString(action), i, SystemClock.elapsedRealtime());
             return n.performAction(action, data);
         }
 

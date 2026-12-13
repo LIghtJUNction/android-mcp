@@ -4,6 +4,7 @@ import io.github.lightjunction.androidmcp.core.control.Takeover;
 import io.github.lightjunction.androidmcp.core.Rpc.Handler;
 import org.json.*;
 import java.util.*;
+import java.util.function.Supplier;
 
 final class Router implements Handler {
     interface Call {
@@ -35,19 +36,89 @@ final class Router implements Handler {
         }
     }
 
-    PluginManager plugins;
+    Supplier<Map<String, Router>> plugins;
+    private Set<String> aliases = Set.of();
 
-    public JSONArray tools() throws Exception {
+    // Only the service operator can opt specific groups into the old client namespace.
+    void enableAliases(Set<String> allowed) {
+        for (String group : allowed)
+            if (!group.matches("[a-z][a-z0-9]{0,31}") || group.equals("ext"))
+                throw new IllegalArgumentException("Invalid alias group");
+        aliases = Set.copyOf(allowed);
+    }
+
+    private String aliasScope(String key, String canonical) {
+        String group = key.substring(4);
+        if (!aliases.contains(group)) return null;
+        String alias = canonical.substring(4);
+        // Reserve entire built-in namespaces, including multi-part names like virtual_camera.
+        for (String reserved : groups.keySet())
+            if (alias.startsWith(reserved + "_")) return null;
+        return alias.startsWith("android_background_") ? "android_background" : group;
+    }
+
+    /** A scoped endpoint stays pinned to the approved instance used when it was created. */
+    private final class ExtensionScope implements Handler {
+        final String key;
+        final Router child;
+        final JSONArray entries = new JSONArray();
+        final Map<String, String> canonical = new HashMap<>();
+
+        ExtensionScope(String key, Router child) { this.key = key; this.child = child; }
+
+        void expose(JSONObject tool, String name) {
+            String original = tool.optString("name");
+            if (!name.equals(original)) {
+                try { tool = new JSONObject(tool.toString()).put("name", name); }
+                catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+            }
+            entries.put(tool);
+            canonical.put(name,original);
+        }
+
+        public JSONArray tools() {
+            return plugins.get().get(key)==child ? entries : new JSONArray();
+        }
+
+        public JSONObject call(String name, JSONObject args) throws Exception {
+            String original = canonical.get(name);
+            if (original==null || plugins.get().get(key)!=child)
+                throw new IllegalArgumentException("Unknown plugin tool");
+            return extension(key,child,original,name,args);
+        }
+    }
+
+    // Build the main and per-group catalogs from exactly the same live registrations.
+    private Map<String,ExtensionScope> exports() {
+        Map<String,ExtensionScope> result = new LinkedHashMap<>();
+        if (plugins!=null) plugins.get().forEach((key,child) -> {
+            if (!key.matches("ext_[a-z][a-z0-9]{0,31}") || groups.containsKey(key)) return;
+            JSONArray entries = child.groups.get(key);
+            if (entries==null) return;
+            ExtensionScope original = new ExtensionScope(key,child);
+            result.put(key,original);
+            for (int i=0; i<entries.length(); i++) {
+                JSONObject tool = entries.optJSONObject(i);
+                String name = tool.optString("name");
+                if (!name.startsWith(key + "_") || routes.containsKey(name)) continue;
+                original.expose(tool,name);
+                String scope = aliasScope(key,name);
+                if (scope!=null)
+                    result.computeIfAbsent(scope,k -> new ExtensionScope(key,child)).expose(tool,name.substring(4));
+            }
+        });
+        return result;
+    }
+
+    public JSONArray tools() throws JSONException {
         if (plugins == null) return catalog;
         JSONArray all = new JSONArray();
         for (int i=0; i<catalog.length(); i++) all.put(catalog.get(i));
-        for (Router child : plugins.active().values())
-            for (int i=0; i<child.catalog.length(); i++) all.put(child.catalog.get(i));
+        for (ExtensionScope scope : exports().values())
+            for (int i=0; i<scope.entries.length(); i++) all.put(scope.entries.get(i));
         return all;
     }
 
-    // Group membership comes from registration. For example, android_background is
-    // a separate group even though its tool names also start with "android_".
     Map<String, Handler> scopedHandlers() {
         Map<String, Handler> result = new LinkedHashMap<>();
         groups.forEach((group, tools) -> result.put(group, new Handler() {
@@ -56,36 +127,33 @@ final class Router implements Handler {
                 return Router.this.call(group, name, args);
             }
         }));
-        if (plugins != null) {
-            plugins.active().forEach((key, child) -> result.put(key, new Handler() {
-                public JSONArray tools() {
-                    return plugins.active().get(key) == child ? child.catalog : new JSONArray();
-                }
-                public JSONObject call(String name, JSONObject args) throws Exception {
-                    return extension(key, child, name, args);
-                }
-            }));
-        }
+        result.putAll(exports());
         return result;
     }
 
     public JSONObject call(String name, JSONObject args) throws Exception {
-        if (plugins != null && name.startsWith("ext_")) {
-            int end = name.indexOf('_',4);
+        if (routes.containsKey(name)) return call(null,name,args);
+        if (plugins!=null) {
+            boolean alias = !name.startsWith("ext_");
+            String original = alias ? "ext_" + name : name;
+            int end = original.indexOf('_',4);
             if (end > 4) {
-                String key = name.substring(0,end);
-                return extension(key, plugins.active().get(key), name, args);
+                String key = original.substring(0,end);
+                if (!groups.containsKey(key) && !routes.containsKey(original)
+                        && (!alias || aliasScope(key,original)!=null))
+                    return extension(key,plugins.get().get(key),original,name,args);
             }
         }
-        return call(null, name, args);
+        throw new IllegalArgumentException("未知工具");
     }
 
-    private JSONObject extension(String key, Router child, String name, JSONObject args) throws Exception {
-        if (child == null || !child.routes.containsKey(name)) throw new IllegalArgumentException("Unknown plugin tool");
+    private JSONObject extension(String key, Router child, String original, String name, JSONObject args) throws Exception {
+        Route route = child==null ? null : child.routes.get(original);
+        if (route==null || !key.equals(route.group)) throw new IllegalArgumentException("Unknown plugin tool");
         try {
             observer.accept(name,args);
-            if (plugins.active().get(key) != child) throw new IllegalStateException("Plugin changed");
-            return child.routes.get(name).target.invoke(name,args);
+            if (plugins.get().get(key) != child) throw new IllegalStateException("Plugin changed");
+            return route.target.invoke(original,args);
         } finally { Takeover.clear(); }
     }
 

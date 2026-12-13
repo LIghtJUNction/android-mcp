@@ -3,6 +3,8 @@ package io.github.lightjunction.androidmcp.core;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.os.ParcelFileDescriptor;
+import java.io.*;
 import org.json.*;
 import java.util.*;
 
@@ -12,6 +14,32 @@ public final class PluginStore {
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("plugins-v1", Context.MODE_PRIVATE);
+    }
+
+    /** Optional factory ZIPs belong to this signed build only. Never reload a removed plugin. */
+    public static synchronized void provision(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("_provisioned",false)) return;
+        try {
+            String[] names = c.getAssets().list("factory-plugins");
+            if (names!=null && names.length>0 && snapshot(c).getJSONArray("plugins").length()==0) {
+                try (Batch batch = new Batch(c)) {
+                    for (String name : names) {
+                        if (!name.matches("[a-z][a-z0-9]{0,31}[.]zip")) throw new IOException("Invalid factory name");
+                        try (InputStream in = c.getAssets().open("factory-plugins/"+name)) {
+                            PluginArchive archive = PluginArchive.read(in);
+                            if (!name.equals(archive.record().getString("group")+".zip"))
+                                throw new IOException("Factory group mismatch");
+                            batch.add(archive);
+                        }
+                    }
+                    batch.commit();
+                }
+            }
+            save(p.edit().putBoolean("_provisioned",true));
+        } catch(Exception error) {
+            android.util.Log.e("AndroidMCP","Factory ZIP import failed",error);
+        }
     }
 
     static boolean remote(Context c) { return prefs(c).getBoolean("_remote", true); }
@@ -43,15 +71,206 @@ public final class PluginStore {
         long version = next.getLong("versionCode");
         if (version < old.getLong("versionCode") || version == old.getLong("versionCode")
                 && !next.getString("sha256").equals(old.getString("sha256")))
-            throw new IllegalArgumentException("Increase versionCode before replacing this APK");
+            throw new IllegalArgumentException("Increase versionCode before replacing this plugin");
     }
 
-    static synchronized void approve(Context c, JSONObject entry) throws JSONException {
+    /** Only accepts a bounded catalog from the local shell for an already approved digest. */
+    public static synchronized void catalog(Context c,JSONObject data) throws JSONException {
+        String group=data.getString("group"), digest=data.getString("sha256");
+        if(!group.matches(GROUP) || !digest.matches("[a-f0-9]{64}")) throw new IllegalArgumentException();
+        JSONObject item=new JSONObject(prefs(c).getString(group,"{}"));
+        if(!item.optBoolean("enabled") || !digest.equals(item.optString("sha256"))) throw new SecurityException();
+        JSONArray names=data.getJSONArray("names");
+        if(names.length()>256)throw new IllegalArgumentException();
+        for(int i=0;i<names.length();i++) {
+            if(!names.getString(i).matches("[a-z][a-z0-9_]{0,63}")) throw new IllegalArgumentException();
+        }
+        SharedPreferences cache=c.getSharedPreferences("plugin-catalog",Context.MODE_PRIVATE);
+        if(!names.toString().equals(cache.getString(digest,"")))
+            cache.edit().putString(digest,names.toString()).apply();
+    }
+
+    static JSONArray availableTools(Context c, JSONObject item) {
+        try {
+            return new JSONArray(c.getSharedPreferences("plugin-catalog",Context.MODE_PRIVATE)
+                    .getString(item.optString("sha256"),"[]"));
+        } catch (Exception missing) { return new JSONArray(); }
+    }
+
+    // The full snapshot crosses Binder as one UTF-16 string. Leave space for other transactions.
+    private static void checkSize(SharedPreferences p, Map<String,JSONObject> replacements) {
+        int chars = 0;
+        for (var entry : p.getAll().entrySet())
+            if (entry.getKey().matches(GROUP) && !replacements.containsKey(entry.getKey()))
+                chars += entry.getValue().toString().length();
+        for (JSONObject item : replacements.values()) chars += item.toString().length();
+        if (chars > 256*1024) throw new IllegalStateException("Plugin data too large");
+    }
+
+    /** Only the local settings dialog changes configuration. Never dispatched over RPC. */
+    static synchronized void configure(Context c, String group, long version, JSONObject settings) throws Exception {
         SharedPreferences p = prefs(c);
-        String group = entry.getString("group");
-        validate(p.contains(group) ? new JSONObject(p.getString(group,"")) : null,entry);
-        if (!p.contains(group) && p.getAll().size() >= 65) throw new IllegalStateException("Plugin limit reached");
-        save(p.edit().putString(group,entry.toString()));
+        if (!group.matches(GROUP) || !p.contains(group)) throw new IllegalArgumentException("Unknown plugin");
+        String old = p.getString(group,"");
+        JSONObject item = new JSONObject(old);
+        if (!"zip".equals(item.optString("format")) || item.getLong("versionCode")!=version)
+            throw new IllegalStateException("Plugin changed");
+        item.put("settings",PluginConfig.settings(item,settings));
+        item.put("settingsRevision",item.optLong("settingsRevision",0)+1);
+        checkSize(p,Collections.singletonMap(group,item));
+        if (!p.edit().putString(group,item.toString()).commit()) {
+            p.edit().putString(group,old).commit();
+            throw new IOException("Cannot save plugin settings");
+        }
+    }
+
+    // Read the latest phone choices at commit time. The ZIP cannot set its own update URL,
+    // re-enable a disabled plugin, or widen the tool selection saved on this device.
+    static void carryForward(JSONObject old, JSONObject next) throws JSONException {
+        if (old==null) return;
+        next.put("enabled",old.optBoolean("enabled",true));
+        if (!next.has("source") && old.has("source")) next.put("source",old.getString("source"));
+        if (old.has("settings")) {
+            JSONObject settings = new JSONObject(old.getJSONObject("settings").toString());
+            long revision = old.optLong("settingsRevision",0);
+            if (!old.optString("configSchema","[]").equals(next.optString("configSchema","[]"))) {
+                settings.remove("values");
+                revision++;
+            }
+            next.put("settings",settings).put("settingsRevision",revision);
+        }
+    }
+
+    private static File directory(Context c) {
+        return new File(c.getFilesDir(),"plugins");
+    }
+
+    private static File file(Context c, String digest) {
+        if (digest == null || !digest.matches("[a-f0-9]{64}"))
+            throw new IllegalArgumentException("Invalid plugin digest");
+        return new File(directory(c),digest + ".zip");
+    }
+
+    static boolean present(Context c, JSONObject item) {
+        return file(c,item.optString("sha256")).isFile();
+    }
+
+    /** Called by the shell-only provider. No path supplied by the caller is ever opened. */
+    public static synchronized ParcelFileDescriptor open(Context c, String digest) throws Exception {
+        File source = file(c,digest);
+        JSONArray list = snapshot(c).getJSONArray("plugins");
+        for (int i=0; i<list.length(); i++) {
+            JSONObject item = list.getJSONObject(i);
+            if ("zip".equals(item.optString("format")) && item.getBoolean("enabled")
+                    && digest.equals(item.getString("sha256"))) {
+                if (!digest.equals(Plugins.digest(source.getPath())))
+                    throw new SecurityException("Plugin digest changed");
+                return ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY);
+            }
+        }
+        throw new SecurityException("Plugin not approved or disabled");
+    }
+
+    /** Remove only unreferenced private archives, including leftovers after an interrupted commit. */
+    static synchronized void prune(Context c) throws JSONException {
+        File[] files = directory(c).listFiles();
+        if (files==null) return;
+        Set<String> keep = new HashSet<>();
+        JSONArray list = snapshot(c).getJSONArray("plugins");
+        for (int i=0; i<list.length(); i++)
+            keep.add(list.getJSONObject(i).getString("sha256") + ".zip");
+        for (File f : files) {
+            String name = f.getName();
+            if (name.matches("[a-f0-9]{64}[.]zip") && !keep.contains(name)
+                    || name.startsWith("import-") && name.endsWith(".part")
+                    && f.lastModified() < System.currentTimeMillis()-86_400_000L)
+                f.delete();
+        }
+    }
+
+    static void install(Context c, PluginArchive archive) throws Exception {
+        try (Batch batch = new Batch(c)) {
+            batch.add(archive);
+            batch.commit();
+        }
+    }
+
+    /** Stage one bounded archive at a time. A single preference commit publishes the whole batch. */
+    static final class Batch implements AutoCloseable {
+        private final Context context;
+        private final Map<String,JSONObject> items = new LinkedHashMap<>();
+        private final Map<String,File> staged = new LinkedHashMap<>();
+        private boolean closed;
+
+        Batch(Context c) { context = c; }
+
+        void add(PluginArchive archive) throws Exception { add(archive,""); }
+
+        void add(PluginArchive archive, String source) throws Exception {
+            JSONObject item = archive.record();
+            item.remove("source");
+            if (!source.isEmpty()) item.put("source",source);
+            String group = item.getString("group");
+            if (closed || items.size()>=64 || items.containsKey(group))
+                throw new IllegalArgumentException("Duplicate or excess plugin");
+            if (!"zip".equals(item.getString("format"))) throw new IllegalArgumentException("ZIP required");
+            String previous = prefs(context).getString(group,null);
+            validate(previous==null ? null : new JSONObject(previous),item);
+            File dir = directory(context);
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("Plugin storage");
+            File f = File.createTempFile("import-", ".part", dir);
+            staged.put(group,f);
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                if (!f.setReadOnly()) throw new IOException("Cannot protect plugin");
+                out.write(archive.bytes());
+                out.getFD().sync();
+            }
+            items.put(group,item);
+        }
+
+        void commit() throws Exception {
+            synchronized (PluginStore.class) {
+                if (closed || items.isEmpty() || items.size()!=staged.size())
+                    throw new IllegalStateException("Incomplete import");
+                SharedPreferences p = prefs(context);
+                SharedPreferences.Editor edit = p.edit(), undo = p.edit();
+                int count = snapshot(context).getJSONArray("plugins").length();
+                for (var entry : items.entrySet()) {
+                    String key = entry.getKey(), previous = p.getString(key,null);
+                    JSONObject old = previous==null ? null : new JSONObject(previous);
+                    validate(old,entry.getValue());
+                    carryForward(old,entry.getValue());
+                    if (previous==null) { count++; undo.remove(key); }
+                    else undo.putString(key,previous);
+                    edit.putString(key,entry.getValue().toString());
+                }
+                if (count>64) throw new IllegalStateException("Plugin limit reached");
+                checkSize(p,items);
+                try {
+                    for (var entry : items.entrySet()) {
+                        String digest = entry.getValue().getString("sha256");
+                        File source = staged.get(entry.getKey()), target = file(context,digest);
+                        if (!digest.equals(Plugins.digest(source.getPath())))
+                            throw new SecurityException("Staged plugin changed");
+                        if (!source.renameTo(target)) throw new IOException("Cannot store plugin");
+                    }
+                    // SharedPreferences updates its memory cache even on a failed disk write.
+                    if (!edit.commit()) {
+                        undo.commit();
+                        throw new IOException("Failed saving plugin approvals");
+                    }
+                } finally {
+                    close();
+                    prune(context);
+                }
+            }
+        }
+
+        @Override public void close() {
+            closed = true;
+            for (File f : staged.values()) f.delete();
+            staged.clear();
+        }
     }
 
     static synchronized JSONObject snapshot(Context c) throws JSONException {
@@ -66,7 +285,10 @@ public final class PluginStore {
         if (!group.matches(GROUP) || !p.contains(group)) throw new IllegalArgumentException("Unknown plugin");
         JSONObject entry = new JSONObject(p.getString(group,""));
         if (entry.getLong("versionCode") != version) throw new IllegalStateException("Version changed");
-        if ("forget".equals(action)) save(p.edit().remove(group));
+        if ("forget".equals(action)) {
+            save(p.edit().remove(group));
+            prune(c);
+        }
         else {
             if (!"enable".equals(action) && !"disable".equals(action)) throw new IllegalArgumentException();
             entry.put("enabled","enable".equals(action));

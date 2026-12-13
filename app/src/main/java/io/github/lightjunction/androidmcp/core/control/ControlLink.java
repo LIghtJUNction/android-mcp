@@ -23,6 +23,19 @@ public final class ControlLink {
         return new JSONObject(exchange(method,data).getString("state"));
     }
 
+    /** Publish only local tool names, never arguments or settings. */
+    public static void catalog(String group,String digest,org.json.JSONArray names) throws Exception {
+        exchange("plugin-catalog",new JSONObject().put("group",group).put("sha256",digest)
+                .put("names",names).toString());
+    }
+
+    public static android.os.ParcelFileDescriptor openPlugin(String digest) throws Exception {
+        Bundle reply = exchange("plugin-file",new JSONObject().put("sha256",digest).toString());
+        android.os.ParcelFileDescriptor fd = reply.getParcelable("file");
+        if (fd == null) throw new java.io.IOException("Plugin file unavailable");
+        return fd;
+    }
+
     static Bundle exchange(String method,String data) throws Exception {
         Object manager = android.app.ActivityManager.class.getMethod("getService").invoke(null);
         Class<?> service = Class.forName("android.app.IActivityManager");

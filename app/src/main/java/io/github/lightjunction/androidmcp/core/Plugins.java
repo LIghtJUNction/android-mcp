@@ -2,12 +2,22 @@ package io.github.lightjunction.androidmcp.core;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.os.ParcelFileDescriptor;
+import dalvik.system.InMemoryDexClassLoader;
 import dalvik.system.PathClassLoader;
+import io.github.lightjunction.androidmcp.core.control.ControlLink;
+import java.nio.ByteBuffer;
 import java.io.FileInputStream;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.security.MessageDigest;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.function.ToLongFunction;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -34,29 +44,146 @@ final class Plugins {
         return hex.toString();
     }
 
-    static Router open(Context shell, Context system, Spec spec) throws Exception {
-        Router router = new Router();
+    static Instance open(Context shell, Context system, Spec spec) throws Exception {
         ApplicationInfo info = shell.getPackageManager().getApplicationInfo(spec.pkg, 0);
         if (!info.enabled || info.splitSourceDirs != null && info.splitSourceDirs.length != 0
                 || !spec.digest.equals(digest(info.sourceDir)))
             throw new SecurityException("Disabled, split or untrusted plugin");
-        ClassLoader loader = new PathClassLoader(info.sourceDir, Plugins.class.getClassLoader());
-        Class<?> type = loader.loadClass(spec.pkg + ".McpPlugin");
-        if (type.getClassLoader() != loader) throw new SecurityException("Invalid plugin origin");
-        Object adapter = type.getConstructor(Context.class, Context.class, String.class)
-                .newInstance(shell, system, spec.group);
-        register(router, spec.group, adapter);
-        return router;
+        return load(shell, system, spec, new PathClassLoader(info.sourceDir, Plugins.class.getClassLoader()), new JSONObject());
     }
 
-    static void register(Router router, String group, Object adapter) throws Exception {
+    static Instance openZip(Context shell, Context system, Spec spec, JSONObject approved) throws Exception {
+        PluginArchive archive;
+        try (var in = new ParcelFileDescriptor.AutoCloseInputStream(ControlLink.openPlugin(spec.digest))) {
+            archive = PluginArchive.read(in);
+        }
+        JSONObject actual = archive.record();
+        if (!spec.digest.equals(actual.getString("sha256")) || !spec.pkg.equals(actual.getString("package"))
+                || !spec.group.equals(actual.getString("group"))
+                || approved.getLong("versionCode") != actual.getLong("versionCode")
+                || !approved.getString("versionName").equals(actual.getString("versionName"))
+                || approved.getInt("apiVersion") != actual.getInt("apiVersion")
+                || (approved.has("dexSha256") && !approved.getString("dexSha256").equals(actual.getString("dexSha256"))))
+            throw new SecurityException("Plugin ZIP does not match the approved version");
+        // Apply phone preferences against the authenticated ZIP's schema, never a client-supplied schema.
+        if (approved.has("settings"))
+            actual.put("settings", PluginConfig.settings(actual, approved.getJSONObject("settings")));
+        return load(shell, system, spec, new InMemoryDexClassLoader(
+                ByteBuffer.wrap(archive.dex()), Plugins.class.getClassLoader()), actual);
+    }
+
+    private static Instance load(Context shell, Context system, Spec spec, ClassLoader loader, JSONObject item) throws Exception {
+        Router router = new Router();
+        Class<?> type = loader.loadClass(spec.pkg + ".McpPlugin");
+        if (type.getClassLoader() != loader) throw new SecurityException("Invalid plugin origin");
+        ActionBudget budget = ActionBudget.device();
+        Object adapter = type.getConstructor(Context.class, Context.class, String.class)
+                .newInstance(shell, system, spec.group);
+        return register(router, spec.group, adapter, spec.pkg, budget, item);
+    }
+
+    private static final Executor CLEANUP = Executors.newFixedThreadPool(2, task -> {
+        Thread thread = new Thread(task, "plugin-close");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** Reject stale routes immediately, then release the adapter after any running call. */
+    static final class Instance implements AutoCloseable {
+        final Router router;
+        final JSONArray availableTools = new JSONArray();
+        private Object adapter;
+        private Method method;
+        private boolean busy, retired;
+
+        private Instance(Router router, Object adapter) {
+            this.router = router;
+            this.adapter = adapter;
+        }
+
+        private JSONObject invoke(String name, JSONObject args) throws Exception {
+            synchronized (this) {
+                if (retired) throw new IllegalStateException("Plugin changed");
+                if (busy) throw new IllegalStateException("插件正在执行上一步，请稍后核对页面");
+                busy = true;
+            }
+            try {
+                return (JSONObject) method.invoke(adapter, name, args);
+            } catch (InvocationTargetException failure) {
+                if (failure.getCause() instanceof IllegalStateException stopped) throw stopped;
+                throw failure;
+            } finally {
+                synchronized (this) {
+                    busy = false;
+                    if (retired) release();
+                }
+            }
+        }
+
+        @Override public synchronized void close() {
+            if (retired) return;
+            retired = true;
+            if (!busy) release();
+        }
+
+        private void release() {
+            Object old = adapter;
+            adapter = null;
+            method = null;
+            if (old instanceof AutoCloseable disposable) CLEANUP.execute(() -> {
+                try { disposable.close(); }
+                catch (Exception | LinkageError failure) {
+                    System.err.println("Plugin close failed: " + failure.getClass().getSimpleName());
+                }
+            });
+        }
+    }
+
+    static Instance register(Router router, String group, Object adapter, String pkg, ActionBudget budget) throws Exception {
+        return register(router, group, adapter, pkg, budget, new JSONObject());
+    }
+
+    static Instance register(Router router, String group, Object adapter, String pkg, ActionBudget budget,
+                             JSONObject item) throws Exception {
+        Instance instance = new Instance(router, adapter);
+        boolean registered = false;
+        try {
+            bind(instance, group, pkg, budget, item);
+            registered = true;
+            return instance;
+        } finally {
+            if (!registered) instance.close();
+        }
+    }
+
+    private static void configure(Object adapter, JSONObject item) throws Exception {
+        JSONObject values = PluginConfig.values(item);
+        Method method;
+        try {
+            method = adapter.getClass().getMethod("configure", JSONObject.class);
+        } catch (NoSuchMethodException missing) {
+            if (item.has("configSchema")) throw new IllegalArgumentException("Plugin lacks configure(JSONObject)");
+            return;
+        }
+        if (method.getReturnType() != Void.TYPE || Modifier.isStatic(method.getModifiers()))
+            throw new IllegalArgumentException("Expected public void configure(JSONObject)");
+        method.invoke(adapter, values);
+    }
+
+    private static void bind(Instance instance, String group, String pkg, ActionBudget budget,
+                             JSONObject item) throws Exception {
+        Object adapter = instance.adapter;
         if (!group.matches("[a-z][a-z0-9]{0,31}")) throw new IllegalArgumentException("Invalid group");
         Class<?> type = adapter.getClass();
         if (!Integer.valueOf(1).equals(type.getMethod("apiVersion").invoke(adapter)))
             throw new IllegalArgumentException("Unsupported plugin API");
-        Method call = type.getMethod("call", String.class, JSONObject.class);
+        instance.method = type.getMethod("call", String.class, JSONObject.class);
+        Set<String> disabled = item.has("settings") ? PluginConfig.disabled(item.getJSONObject("settings")) : Set.of();
+        configure(adapter, item);
         JSONArray tools = (JSONArray) type.getMethod("tools").invoke(adapter);
+        JSONArray visible = new JSONArray();
         Set<String> names = new HashSet<>();
+        Set<String> pageTools = new HashSet<>();
         if (tools.length() == 0 || tools.length() > 256) throw new IllegalArgumentException("Invalid catalog");
         for (int i = 0; i < tools.length(); i++) {
             JSONObject tool = tools.getJSONObject(i);
@@ -64,11 +191,23 @@ final class Plugins {
             if (!name.matches("[a-z][a-z0-9_]{0,63}") || !names.add(name)
                     || !"object".equals(tool.getJSONObject("inputSchema").getString("type")))
                 throw new IllegalArgumentException("Invalid tool");
+            instance.availableTools.put(name);
+            if (disabled.contains(name)) continue;
+            visible.put(tool);
+            JSONObject fields = tool.getJSONObject("inputSchema").optJSONObject("properties");
+            if (fields != null && fields.has("revision")
+                    || name.matches("click|tap|back|input|scroll|swipe|open_.*|next|previous|search"))
+                pageTools.add(name);
         }
-        router.add("ext_" + group, tools, (name, args) -> {
-            synchronized (adapter) {
-                return (JSONObject) call.invoke(adapter, name, args);
-            }
-        });
+        Router.Call dispatch = instance::invoke;
+        try {
+            // Trusted adapters know their actual targets and any intermediate actions.
+            Method bind = type.getMethod("bindActionBudget", ToLongFunction.class);
+            bind.invoke(adapter, (ToLongFunction<Map<String,Object>>)budget::reserveStep);
+        } catch (NoSuchMethodException legacy) {
+            dispatch = new ScreenGuard(budget, dispatch, pkg, pageTools);
+        }
+        // Disabled tools have no route, even for callers using a cached name or the alias namespace.
+        instance.router.add("ext_" + group, visible, dispatch);
     }
 }

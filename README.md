@@ -12,38 +12,16 @@ Android MCP 把手机上的操作开放为 MCP 工具。你可以在手机上安
 
 **[完整演示 · 48 秒 · 1080p60](https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-1080p.mp4)**　·　[下载 APK](https://github.com/LIghtJUNction/android-mcp/releases/latest)　·　[连接手机](#从手机连接)　·　[插件管理](#插件管理)　·　[插件 API](#插件-api-v1)
 
-Android 12 及以上设备安装框架后，就能读取已授权应用的前台页面、点击控件、输入文字、滚动和返回。通用框架以 MIT 许可开源。具体应用的适配插件闭源，需单独安装和授权。
+Android 12 及以上设备可以在授权范围内读取前台页面、操作控件。Core 采用 MIT 许可。当前源码支持从 ZIP 或公开 Git 仓库安装插件。上面的演示拍摄于 1.1.0，旧版本显示的是 APK 安装流程。
 
-## 从安装插件到接管手机
+## 试用 ZIP 插件
 
-下面用 **Echo** 演示一次完整调用。它是为这次演示编译的测试插件，只提供一个返回 `pong` 的工具，发行包不含 Echo。画面采自运行 Android MCP 1.1.0 的 Android 13 模拟器，剪去了部分等待时间。圆圈标出点击位置，工具名和返回值取自这次测试。
+1. 打开主界面的「插件管理」。本地文件选「导入 ZIP」，可以一次选多个包。网上发布的插件选「从 Git 安装」。
+2. 核对工具组、来源、版本和 SHA-256。确认后，Core 将 ZIP 保存在私有目录里，Android 应用列表不会增加图标。
+3. 打开「配置」，按需关闭工具或修改插件参数。保存后刷新客户端的工具列表。停用插件会阻止新调用，移除会删除本地副本。
+4. 想自己开发插件，可以从 [Echo 示例](examples/zip-plugin) 开始。它只回显传入的文字，适合测试安装、配置和更新。
 
-<table>
-<tr>
-<td width="50%" valign="top" align="center">
-<strong>安装 APK</strong><br><br>
-<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-install.gif" width="320" alt="在插件管理中选择 Echo.apk，在 Android 安装框确认"><br>
-<p align="left">从「插件管理」选择 APK，在系统安装框确认。已安装的插件可以直接添加。</p>
-</td>
-<td width="50%" valign="top" align="center">
-<strong>核对并授权</strong><br><br>
-<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-trust.gif" width="320" alt="检查 org.example.echo 和工具组 echo，核对版本与 SHA-256 后信任并启用"><br>
-<p align="left">核对包名、工具组、版本和 SHA-256。插件以 Android shell 权限运行，只信任来源可靠的 APK。</p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top" align="center">
-<strong>从 MCP 启停工具</strong><br><br>
-<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-toggle.gif" width="320" alt="禁用后工具从目录消失，重新启用后调用 ext_echo_ping 返回 pong"><br>
-<p align="left">禁用后，<code>ext_echo_ping</code> 从工具目录消失。再次启用并刷新目录，调用结果为 <code>pong</code>。</p>
-</td>
-<td width="50%" valign="top" align="center">
-<strong>在手机上接管</strong><br><br>
-<img src="https://github.com/LIghtJUNction/android-mcp/releases/download/v1.1.0/android-mcp-takeover.gif" width="320" alt="从立即接管到你已接管，点交还给助手并确认后回到等待任务"><br>
-<p align="left">点「立即接管」暂停助手。处理完后点「交还给助手」，再点「确认交还」。发送或发布仍需单独确认。</p>
-</td>
-</tr>
-</table>
+插件与服务共享 Android shell 权限。请从可信作者处取得校验值，确认后再导入。工具开关控制调用入口，不能隔离第三方代码。
 
 ## 手机定位和虚拟摄像头
 
@@ -79,11 +57,11 @@ Android 12 及以上设备安装框架后，就能读取已授权应用的前台
 
 ## 从手机连接
 
-1. 下载 [Release](https://github.com/LIghtJUNction/android-mcp/releases/latest) 中的 APK 和 SHA256SUMS，在同一目录运行以下命令。
+1. 从 [Release](https://github.com/LIghtJUNction/android-mcp/releases/latest) 下载 Core APK 和 SHA256SUMS，放在同一目录。下面以 1.4.0 为例。升级后请重启已启动的 MCP 进程，使新工具生效。
 
    ```sh
    sha256sum -c SHA256SUMS
-   adb install -r android-mcp-1.1.0.apk
+   adb install -r android-mcp-1.4.0.apk
    ```
 
 2. 打开 Android MCP，允许通知。进入「无障碍」，选择允许控制的应用并在系统设置中启用服务。默认关闭远程管理应用范围的权限。
@@ -98,19 +76,37 @@ Android 12 及以上设备安装框架后，就能读取已授权应用的前台
    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"accessibility_status","arguments":{}}}
    ```
 
-操作前先调用 `accessibility_screen`，再用返回的 `revision` 和控件索引操作。页面变化后重新读取。接管后只能从手机端交还控制权。
+操作前先调用 `accessibility_screen`，再用返回的 `revision` 和控件索引操作。接管后只能从手机端交还控制权。
 
 如需 HTTP，在 Main 后追加 `--http`，通过标准输入首行提供独立生成的 24 至 256 位可见 ASCII 随机令牌，再关闭输入。服务仅监听 `127.0.0.1:17843/mcp`，请求使用 Bearer 令牌。请勿将端口直接暴露到公网。
 
+## 每次只操作一步
+
+从 Core 1.2.0 起，读屏成功会返回 `navigationState=READY`。在 45 秒内用最新的 `revision` 执行一次点击、输入、滚动或返回。筛选或翻页后，只能操作这次返回的控件。操作返回 `VERIFY` 后重新读屏，核对结果再继续。窗口、应用、控制权或页面内容改变时，旧版本失效。
+
+同一页面的同一控件连续操作两次后，30 秒内第三次会被拦下。反复打开同一页面再返回，也会触发保护。出现超时、目标不唯一或页面不符时，先核对当前界面，避免重复提交。
+
+| 操作 | 同一应用 | 整台设备 |
+| --- | --- | --- |
+| 读屏 | 至少间隔 250 毫秒，每分钟最多 60 次 | 每分钟最多 180 次 |
+| 点击、输入、滚动、返回等操作 | 至少间隔 3 秒，每分钟最多 15 次 | 至少间隔 750 毫秒，每分钟最多 30 次 |
+| 启动应用 | 至少间隔 30 秒 | 至少间隔 5 秒 |
+
+启动也计入操作次数。HTTP、标准输入输出和接入逐步限频的插件共用这些记录。触发限频时，错误中的 `retryAfterMs` 表示最短等待毫秒数。服务不会排队补做。接管、查询状态和停止任务仍然可用。
+
 ## 插件管理
 
-在首页打开「插件管理」，选择安装 APK 或添加已安装插件。首次安装时按系统提示允许安装来源，选择文件并确认安装。核对工具组、版本和 SHA-256 后再信任。支持在 APK 清单的 application 中声明工具组，省去手动输入。
+### 从 Git 安装与更新
 
-```xml
-<meta-data android:name="android.mcp.group" android:value="demo" />
-```
+支持 GitHub 的 `作者/仓库` 简写、GitHub、GitLab 和 Codeberg 的公开仓库地址。其他托管服务可以直接提供 HTTPS 清单地址。仓库默认分支的根目录应包含 `android-mcp.json`。清单只有五个字段，分别是工具组 `group`、递增的整数 `versionCode`、显示版本 `versionName`、下载地址 `url` 和 ZIP 的小写 `sha256`。地址可以相对清单，也可以指向具体版本的 HTTPS 发行附件。[示例构建脚本](examples/zip-plugin/build.sh) 会生成清单和 ZIP。
 
-每个工具组绑定包名、versionCode 和 APK 摘要。升级时增加 versionCode，更新 APK 后在手机上确认新摘要。未确认的替换包无法加载。禁用会阻止后续工具调用。移除授权会删除本地记录，卸载还需在 Android 系统对话框确认。移除授权前请先从启动命令删除相同组的参数。
+手机读取清单和插件 ZIP，无需检出仓库或运行构建脚本。首次安装后保留仓库来源。点「检查更新」可以核对新版本，确认后替换。已从本地导入的插件可用「从 Git 更新」绑定来源。同一版本只接受相同的文件摘要。更新保留启用状态和工具开关。参数结构发生变化时，确认界面会提示恢复新版本默认值。
+
+### 文件结构与设置
+
+ZIP 根目录包含 `plugin.json` 和 `classes.dex`，可额外放入 `config.json`。整个 ZIP 至多 8 MiB，单个 DEX 解压后至多 12 MiB。元数据为 `package`、`group`、`apiVersion`（整数 1）、`versionCode`、`versionName` 和 `dexSha256`。Core 加载前再次核对摘要。
+
+配置文件是一个 JSON 数组，最多 8 个字段，支持 `boolean`、`integer` 和 `string`。各字段包含 `key`、`label`、`type` 和 `default`。整数可指定 `min` 与 `max`。插件通过 `public void configure(org.json.JSONObject values)` 接收经过校验的值。请勿把密码等敏感信息当作普通设置保存。远程插件列表不会显示参数值。
 
 ### MCP 生命周期
 
@@ -119,16 +115,16 @@ Android 12 及以上设备安装框架后，就能读取已授权应用的前台
 | 工具 | 参数 | 行为 |
 | --- | --- | --- |
 | plugin_list | 无 | 返回已授权的组、版本、摘要和实际加载状态 |
-| plugin_install | group | 在手机打开 APK 选择器，支持新装和升级 |
+| plugin_install | group | 在手机打开 ZIP 选择器，支持新装和升级 |
 | plugin_enable | group、versionCode | 启用已信任版本 |
 | plugin_disable | group、versionCode | 停止后续路由 |
-| plugin_uninstall | group、versionCode | 发起系统卸载确认 |
+| plugin_uninstall | group、versionCode | 在手机上请求移除插件 |
 
-返回 pendingApproval 表示仍需手机操作。安装后通过 plugin_list 核实状态。卸载会影响同一 APK 提供的全部工具组。禁用不会终止已开始的操作，也无法卸载已进入进程的代码。要完全释放插件请重启服务。HTTP 独立工具组端点在服务启动时创建，新增或重新加载后通过主端点使用，重启服务可重建独立端点。
+返回 pendingApproval 表示仍需手机操作。安装后通过 plugin_list 核实状态。移除不会删除用户下载的原始 ZIP。禁用不会终止已开始的操作，也无法卸载已进入进程的代码。要完全释放插件请重启服务。HTTP 独立工具组端点在服务启动时创建，新增或重新加载后通过主端点使用，重启服务可重建独立端点。
 
 ### 命令行兼容模式
 
-插件在服务进程中运行，具有 Android shell 权限。它可以访问服务可见的数据和资源。仅加载可信开发者提供的插件，并从可信渠道核对 APK 的 SHA-256。工具组只限制路由，无法隔离恶意代码。
+插件在服务进程中运行，具有 Android shell 权限。它可以访问服务可见的数据和资源。旧 APK 启动参数仅用于兼容原有部署。使用前应从可信渠道核对 APK 的 SHA-256。工具组只限制路由，无法隔离恶意代码。
 
 用 `adb install -r adapter.apk` 安装单 APK 插件。在上述 Main 后追加以下参数，每个工具组传一次，替换尖括号及其中的内容。
 
@@ -151,9 +147,23 @@ public org.json.JSONObject call(String name, org.json.JSONObject args)
 
 每组提供 1 至 256 个工具。每个定义包含 name、description 和对象类型的 inputSchema。工具名匹配 `[a-z][a-z0-9_]{0,63}`，调用收到组内原名。插件自行验证参数，避免在异常或日志中输出敏感内容。
 
+### 插件如何共用限频记录
+
+旧版插件按已安装的插件包名计数。Core 把普通调用计为一次操作，把 `screen` 计为一次读屏。需要页面版本的工具应先通过同组 `screen` 返回 `revision`。Core 只向客户端发放一次性版本，执行时再传回原值。缺少读屏校验的旧版导航工具需要升级。
+
+一条调用涉及多步操作或多个应用时，插件可实现以下可选方法，并在混淆时保留方法名。
+
+```java
+public void bindActionBudget(java.util.function.ToLongFunction<java.util.Map<String,Object>> reserve)
+```
+
+Core 在加载时传入回调。插件在每次实际读屏、操作或启动之前调用 `reserve.applyAsLong`，以目标应用的真实包名传入 `package`。`kind` 取 `READ`、`STEP` 或 `LAUNCH`。`observed` 是该步所依据的读屏时间，类型为 Long。读屏本身和没有前置页面的启动传 `-1L`。回调返回本次计数的单调时钟毫秒数，拒绝时抛出 `IllegalStateException`，插件必须立即停下。
+
+接入回调后，插件负责逐步计数、校验页面和确认操作结果，Core 不再按整条调用重复计数。框架无法检查第三方插件内部的每个动作，请只启用可信的插件。
+
 ## 构建与测试
 
-本体只构建 `:app` 模块。应用适配插件在本机 `plugins/` 目录独立开发、测试和构建。Git 忽略整个目录，公开源码包和本体 APK 均不包含这些插件。
+公开构建只包含 `:app` 模块。示例在 `examples/zip-plugin/`，可单独构建。本机的 `plugins/` 目录由 Git 忽略，公开源码包和普通 Core 构建均不包含私有适配器。
 
 使用 JDK 21、Gradle 8.10.2、Android SDK 36 和 Build Tools 35.0.0。设置 ANDROID_HOME，另将 JSON_JAR 指向 org.json:json:20250107 的 JAR。
 

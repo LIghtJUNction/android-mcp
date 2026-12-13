@@ -10,9 +10,12 @@ import static io.github.lightjunction.androidmcp.core.Schema.tool;
 /** Reconcile phone approvals before discovery and dispatch, including scoped HTTP calls. */
 final class PluginManager implements Rpc.Handler {
     private final Context shell, system;
-    private record Loaded(Plugins.Spec spec, String path, Router router) {}
+    private record Identity(Plugins.Spec spec, String source, long version, String name, String dexDigest, long settingsRevision) {}
+    private record Loaded(Identity identity, Plugins.Instance instance) {}
     private final Map<String,Loaded> loaded = new HashMap<>();
     private final Map<String,JSONObject> startup = new LinkedHashMap<>();
+    // Once a group is managed by the phone, forgetting it must not silently restore a CLI plugin.
+    private final Set<String> managed = new HashSet<>();
 
     PluginManager(Context shell, Context system, String[] args) throws Exception {
         this.shell = shell;
@@ -30,10 +33,10 @@ final class PluginManager implements Rpc.Handler {
     public JSONArray tools() throws JSONException {
         return new JSONArray()
             .put(tool("list","List approved plugins, installed versions, active states and management permission.",""))
-            .put(tool("install","Open the phone APK picker for installation or upgrade. Local approval required.","!group"))
+            .put(tool("install","Open the phone ZIP picker for import or upgrade. Local approval required.","!group"))
             .put(tool("enable","Enable an approved plugin at its pinned version.","!group !versionCode:integer"))
             .put(tool("disable","Stop routing new calls to a plugin.","!group !versionCode:integer"))
-            .put(tool("uninstall","Request removal on the phone. Android confirmation required.","!group !versionCode:integer"));
+            .put(tool("uninstall","Request removal on the phone. Local confirmation required.","!group !versionCode:integer"));
     }
 
     private JSONObject request(JSONObject data) throws Exception {
@@ -46,47 +49,91 @@ final class PluginManager implements Rpc.Handler {
         Map<String,Router> result = new TreeMap<>();
         try {
             refresh(false);
-            loaded.forEach((name,item) -> result.put("ext_"+name,item.router));
-        } catch (Exception unavailable) { loaded.clear(); }
+            loaded.forEach((name,item) -> result.put("ext_"+name,item.instance.router));
+        } catch (Exception unavailable) { return Collections.emptyMap(); }
         return result;
     }
 
+    private void retire(String group) {
+        Loaded old = loaded.remove(group);
+        if (old != null) old.instance.close();
+    }
+
     private JSONObject refresh(boolean strict) throws Exception {
+        try {
+            return reconcile(strict);
+        } catch (Exception | LinkageError failure) {
+            // Never keep adapters alive after a failed snapshot or partial startup.
+            loaded.values().forEach(old -> old.instance.close());
+            loaded.clear();
+            throw failure;
+        }
+    }
+
+    private JSONObject reconcile(boolean strict) throws Exception {
         JSONObject state = request(new JSONObject().put("action","snapshot"));
         JSONArray list = state.getJSONArray("plugins");
         Map<String,JSONObject> items = new LinkedHashMap<>();
         for (int i=0; i<list.length(); i++) {
             JSONObject item = list.getJSONObject(i);
-            items.put(item.getString("group"), item);
+            if (items.put(item.getString("group"), item) != null)
+                throw new IllegalStateException("Duplicate approved group");
         }
         for (var entry : startup.entrySet()) {
-            JSONObject previous = items.putIfAbsent(entry.getKey(), entry.getValue());
-            if (previous == null) list.put(entry.getValue());
-            else if (strict && !previous.getString("sha256").equals(entry.getValue().getString("sha256")))
-                throw new IllegalStateException("Conflicting startup group");
+            String group = entry.getKey();
+            JSONObject previous = items.get(group);
+            if (previous != null) {
+                if (strict && !previous.getString("sha256").equals(entry.getValue().getString("sha256")))
+                    throw new IllegalStateException("Conflicting startup group");
+                managed.add(group);
+            } else if (!managed.contains(group)) {
+                items.put(group, entry.getValue());
+                list.put(entry.getValue());
+            }
         }
-        loaded.keySet().retainAll(items.keySet());
+        for (String old : new ArrayList<>(loaded.keySet()))
+            if (!items.containsKey(old)) retire(old);
         for (var entry : items.entrySet()) {
             String group = entry.getKey();
             JSONObject item = entry.getValue();
             item.put("active",false);
             item.remove("error");
-            if (!item.getBoolean("enabled")) loaded.remove(group);
+            if (!item.getBoolean("enabled")) retire(group);
             try {
                 String pkg = item.getString("package");
-                PackageInfo p = shell.getPackageManager().getPackageInfo(pkg,0);
-                String path = p.applicationInfo.sourceDir;
-                item.put("installedVersionCode",p.getLongVersionCode()).put("installedVersionName",p.versionName);
-                if (p.getLongVersionCode()!=item.getLong("versionCode") || !p.applicationInfo.enabled)
-                    throw new IllegalStateException("Version changed or package disabled");
+                String format = item.has("format") ? item.getString("format") : "apk";
+                long version = item.getLong("versionCode");
+                String name = item.getString("versionName"), source;
+                boolean zip = "zip".equals(format);
+                if (zip) {
+                    if (item.getInt("apiVersion") != 1) throw new IllegalStateException("Unsupported plugin API");
+                    source = "zip";
+                    item.put("installedVersionCode",version).put("installedVersionName",name);
+                } else if ("apk".equals(format)) {
+                    PackageInfo p = shell.getPackageManager().getPackageInfo(pkg,0);
+                    source = p.applicationInfo.sourceDir;
+                    item.put("installedVersionCode",p.getLongVersionCode()).put("installedVersionName",p.versionName);
+                    if (p.getLongVersionCode()!=version || !p.applicationInfo.enabled)
+                        throw new IllegalStateException("Version changed or package disabled");
+                } else throw new IllegalArgumentException("Unknown plugin format");
                 if (!item.getBoolean("enabled")) continue;
-                Plugins.Spec spec = new Plugins.Spec(pkg,item.getString("sha256"),group);
+                Plugins.Spec spec = Plugins.Spec.parse(pkg + ":" + item.getString("sha256") + ":" + group);
+                long revision = item.has("settingsRevision") ? item.getLong("settingsRevision") : 0;
+                if (revision < 0) throw new IllegalArgumentException("Invalid settings revision");
+                Identity identity = new Identity(spec,source,version,name,item.optString("dexSha256",""),revision);
                 Loaded current = loaded.get(group);
-                if (current == null || !current.spec.equals(spec) || !path.equals(current.path))
-                    loaded.put(group,new Loaded(spec,path,Plugins.open(shell,system,spec)));
+                if (current == null || !current.identity.equals(identity)) {
+                    retire(group);
+                    Plugins.Instance instance = zip ? Plugins.openZip(shell,system,spec,item) : Plugins.open(shell,system,spec);
+                    loaded.put(group,new Loaded(identity,instance));
+                    if (zip) {
+                        try { ControlLink.catalog(group,spec.digest(),instance.availableTools); }
+                        catch (Exception | LinkageError ignored) { /* Optional phone catalog cache. */ }
+                    }
+                }
                 item.put("active",true);
             } catch (Exception | LinkageError failure) {
-                loaded.remove(group);
+                retire(group);
                 if (strict && startup.containsKey(group)) throw failure;
                 item.put("error",failure.getClass().getSimpleName());
             }
@@ -96,7 +143,17 @@ final class PluginManager implements Rpc.Handler {
 
     public synchronized JSONObject call(String name,JSONObject args) throws Exception {
         JSONObject state = refresh(false);
-        if ("list".equals(name)) return state.getBoolean("remote") ? state : new JSONObject().put("remote",false);
+        if ("list".equals(name)) {
+            if (!state.getBoolean("remote")) return new JSONObject().put("remote",false);
+            JSONArray result = new JSONArray(), entries = state.getJSONArray("plugins");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject visible = PluginConfig.publicView(entries.getJSONObject(i));
+                Loaded current = loaded.get(visible.getString("group"));
+                if (current != null) visible.put("availableTools", current.instance.availableTools);
+                result.put(visible);
+            }
+            return new JSONObject().put("remote",true).put("plugins",result);
+        }
         if (!state.getBoolean("remote")) throw new IllegalStateException("Plugin management disabled on phone");
         String group = args.getString("group");
         if (!group.matches(PluginStore.GROUP)) throw new IllegalArgumentException("Invalid group");
@@ -127,6 +184,7 @@ final class PluginManager implements Rpc.Handler {
 
     private JSONObject prompt(String action,String group,long version) throws Exception {
         String pkg = "io.github.lightjunction.androidmcp.core";
+        ActionBudget.device().take(pkg, ActionBudget.Kind.LAUNCH, -1);
         Process p = new ProcessBuilder("/system/bin/am","start","-f","0x20000000","--user","0","-n",pkg+"/.PluginActivity",
                 "--es","action",action,"--es","group",group,"--el","version",Long.toString(version)).redirectErrorStream(true).start();
         String result = new String(p.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);

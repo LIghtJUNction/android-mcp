@@ -11,13 +11,28 @@ import org.json.JSONObject;
 
 /** Explicit shell-only RPC. No public URI reads, writes or remote resume operation. */
 public final class ControlProvider extends ContentProvider {
-    @Override public boolean onCreate() { return true; }
+    @Override public boolean onCreate() {
+        io.github.lightjunction.androidmcp.core.PluginStore.provision(getContext());
+        return true;
+    }
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if (Binder.getCallingUid() != 2000) throw new SecurityException("仅限 Android shell");
         long identity = Binder.clearCallingIdentity();
         try {
             Bundle result = new Bundle();
             JSONObject data = new JSONObject(arg);
+            if ("plugin-catalog".equals(method)) {
+                io.github.lightjunction.androidmcp.core.PluginStore.catalog(getContext(),data);
+                result.putString("state","{}");
+                return result;
+            }
+            if ("plugin-file".equals(method)) {
+                try {
+                    result.putParcelable("file",io.github.lightjunction.androidmcp.core.PluginStore.open(
+                            getContext(),data.getString("sha256")));
+                    return result;
+                } catch (Exception failure) { throw new SecurityException("Plugin file unavailable",failure); }
+            }
             if ("plugins".equals(method)) {
                 result.putString("state", io.github.lightjunction.androidmcp.core.PluginStore.dispatch(getContext(), data).toString());
                 return result;

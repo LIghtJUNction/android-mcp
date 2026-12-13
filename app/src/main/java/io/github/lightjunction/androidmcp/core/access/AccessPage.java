@@ -4,8 +4,10 @@ import android.text.InputType;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -30,28 +32,52 @@ final class AccessPage {
                 || PRIVATE_FIELD.matcher(id).find() || PRIVATE_FIELD.matcher(hint).find();
     }
 
+    // Resolve labels to the same node as index clicks. Keep only short-lived fingerprints,
+    // never page text. Back through different pages in one activity remains possible.
+    static final class History {
+        private record Move(long at, int key) {}
+        private final ArrayDeque<Move> recent = new ArrayDeque<>();
+
+        void record(byte[] page, String action, int index, long now) {
+            while (!recent.isEmpty() && now - recent.getFirst().at >= 30_000) recent.removeFirst();
+            int key = java.util.Objects.hash(Arrays.hashCode(page), action, index);
+            Move[] moves = recent.toArray(new Move[0]);
+            int n = moves.length;
+            if (n >= 2 && moves[n-1].key == key && moves[n-2].key == key
+                    || n == 3 && moves[0].key == moves[2].key && moves[1].key == key)
+                throw new IllegalStateException("检测到重复操作或页面来回跳转，本步未执行。请核对当前页面和目标");
+            if (n == 3) recent.removeFirst();
+            recent.addLast(new Move(now, key));
+        }
+    }
+
     // A revision cannot authorize two clicks, even if the original screen appears unchanged.
     static final class Ticket {
         private String version;
         private byte[] digest;
         private long until;
+        private final BitSet visible = new BitSet();
 
-        synchronized String issue(byte[] hash, long now) {
-            if (now >= until || !Arrays.equals(digest, hash)) {
-                version = UUID.randomUUID().toString().replace("-", "");
-                digest = hash;
-                until = now + 60_000;
-            }
+        synchronized String issue(byte[] hash, long now, JSONArray nodes) throws JSONException {
+            visible.clear();
+            for (int i = 0; i < nodes.length(); i++) visible.set(nodes.getJSONObject(i).getInt("index"));
+            // A new read replaces the previous selection, including across shell processes.
+            version = UUID.randomUUID().toString().replace("-", "");
+            digest = hash;
+            until = now + 45_000;
             return version;
         }
 
-        synchronized void consume(String revision, byte[] hash, long now) {
+        synchronized void consume(String revision, byte[] hash, long now, int index) {
             if (version == null || !version.equals(revision) || now >= until || !Arrays.equals(digest, hash))
                 throw new IllegalStateException("页面已变化或版本已失效，请重新读取无障碍页面");
+            if (index >= 0 && !visible.get(index))
+                throw new IllegalStateException("目标控件未出现在本次读取结果中，请重新读取无障碍页面");
             clear();
         }
 
         synchronized void clear() {
+            visible.clear();
             version = null;
             digest = null;
         }
@@ -128,7 +154,7 @@ final class AccessPage {
 
     Node node(int index) { return nodes.get(index); }
 
-    JSONObject screen(JSONObject args, String revision) throws JSONException {
+    JSONObject screen(JSONObject args) throws JSONException {
         String query = args.optString("query", "");
         int offset = args.optInt("offset", 0), limit = args.optInt("limit", 60);
         int next = -1, chars = 0;
@@ -144,6 +170,6 @@ final class AccessPage {
             }
             result.put(row);
         }
-        return new JSONObject(window.toString()).put("revision", revision).put("next", next).put("nodes", result);
+        return new JSONObject(window.toString()).put("next", next).put("nodes", result);
     }
 }

@@ -26,6 +26,7 @@ public final class Main {
                 init.getMethod("setMediaServiceManager", manager).invoke(null, manager.getConstructor().newInstance());
         }
         boolean http = java.util.Arrays.asList(args).contains("--http");
+        PluginEnvironment.configure(args,http);
         Router router = new Router();
         Takeover control = new Takeover(shell);
         router.add("takeover",control.tools(),control::call);
@@ -51,14 +52,19 @@ public final class Main {
             control.begin(name,params);
             lease.touch(name);
         });
-        router.add("accessibility", AccessTools.catalog(), control::accessibility);
+        router.add("accessibility", AccessTools.catalog(),
+                new ScreenGuard(ActionBudget.device(), control::accessibility, null, java.util.Set.of()));
         try {
             PluginManager manager = new PluginManager(shell, system, args);
-            router.plugins = manager;
+            router.plugins = manager::active;
+            for (String arg : args) {
+                if (arg.startsWith("--aliases="))
+                    router.enableAliases(java.util.Set.of(arg.substring("--aliases=".length()).split(",")));
+            }
             router.add("plugin", manager.tools(), manager::call);
         } catch (Exception | LinkageError failure) {
             System.err.println("Plugin startup failed: " + failure.getClass().getSimpleName()
-                    + ". Check the installed APK, digest, group and API version.");
+                    + ". Check the ZIP file, digest, group and API version.");
             System.exit(2);
             return;
         }

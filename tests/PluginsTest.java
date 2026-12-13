@@ -37,16 +37,31 @@ public class PluginsTest {
         reject(() -> PluginStore.validate(approved,new JSONObject(approved.toString()).put("sha256","second")));
         reject(() -> PluginStore.validate(approved,new JSONObject(approved.toString()).put("package","demo.other")));
         reject(() -> PluginStore.validate(null,new JSONObject(approved.toString()).put("group","../demo")));
+        var dir = Files.createTempDirectory("plugins-test");
+        try { routing(new ActionBudget(() -> 1000L, dir)); }
+        finally {
+            Files.deleteIfExists(dir.resolve("pace.json"));
+            Files.deleteIfExists(dir.resolve("pace.lock"));
+            Files.delete(dir);
+        }
+        System.out.println("Plugin API OK");
+    }
+    static void routing(ActionBudget budget) throws Exception {
         Router router = new Router();
-        Plugins.register(router,"demo",new Echo());
-        Plugins.register(router,"second",new Echo());
-        reject(() -> Plugins.register(router,"demo",new Echo()));
-        reject(() -> Plugins.register(router,"bad",new Echo(){ public int apiVersion(){ return 2; }}));
+        Plugins.register(router,"demo",new Echo(),"demo.adapter",budget);
+        Plugins.register(router,"second",new Echo(),"demo.adapter",budget);
+        reject(() -> Plugins.register(router,"demo",new Echo(),"demo.adapter",budget));
+        reject(() -> Plugins.register(router,"bad",new Echo(){ public int apiVersion(){ return 2; }},"demo.adapter",budget));
         var view = router.scopedHandlers().get("ext_demo");
         if (view.tools().length()!=1 || router.tools().length()!=2) throw new AssertionError();
         reject(() -> view.call("ext_second_echo",new JSONObject()));
         if (!"ok".equals(view.call("ext_demo_echo",new JSONObject().put("text","ok")).getString("text")))
             throw new AssertionError();
-        System.out.println("Plugin API OK");
+        try {
+            router.call("ext_second_echo",new JSONObject().put("package","other.app"));
+            throw new AssertionError("aliased groups must not reset the budget");
+        } catch (IllegalStateException stopped) {
+            if (!stopped.getMessage().contains("retryAfterMs=3000")) throw stopped;
+        }
     }
 }
