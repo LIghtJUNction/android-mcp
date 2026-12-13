@@ -11,8 +11,8 @@ android {
         applicationId 'io.github.lightjunction.androidmcp.core'
         minSdk 31
         targetSdk 36
-        versionCode 25
-        versionName '1.7.9'
+        versionCode 26
+        versionName '1.7.10'
         testInstrumentationRunner 'io.github.lightjunction.androidmcp.core.control.TitleCheckTest'
     }
     compileOptions {
