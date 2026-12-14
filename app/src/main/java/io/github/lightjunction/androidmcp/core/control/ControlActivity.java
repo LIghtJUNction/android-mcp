@@ -34,9 +34,9 @@ public final class ControlActivity extends Activity {
     private AppearanceSheet preferences;
     private ScreenStandby standby;
     private View standbyNow;
-    private LinearLayout header, footer, modes, column;
+    private LinearLayout header, footer, modes, column, displayRail;
     private FrameLayout stage, root;
-    private boolean compact;
+    private boolean compact, previewCollapsed;
     private ScrollView scroll;
     private HorizontalScrollView picker;
     private LinearLayout choices;
@@ -55,7 +55,7 @@ public final class ControlActivity extends Activity {
     private TextView status;
     private boolean started;
 
-    private Button pip, approval, checkTitle, transfer, transferSettings;
+    private Button pip, approval, checkTitle, transfer, transferSettings, previewToggle;
     private static final int REVIEW_TRANSFER = 0x4721;
     private TransferConsent.Pending transferRequest;
     private PreviewTitle review;
@@ -142,13 +142,30 @@ public final class ControlActivity extends Activity {
             startActivityForResult(new Intent(this,TransferConsentActivity.class)
                     .putExtra("id",transferRequest.id()),REVIEW_TRANSFER);
         });
+        previewCollapsed = saved != null && saved.getBoolean("previewCollapsed");
+        displayRail = new LinearLayout(this);
+        displayRail.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams displayRailParams = new LinearLayout.LayoutParams(-1,-2);
+        displayRailParams.topMargin = dp(8);
+        header.addView(displayRail,displayRailParams);
         picker = new HorizontalScrollView(this);
         picker.setHorizontalScrollBarEnabled(false);
         picker.setVisibility(View.GONE);
-        picker.setPadding(0,dp(12),0,0);
         choices = new LinearLayout(this);
         picker.addView(choices,-2,-2);
-        header.addView(picker,-1,-2);
+        displayRail.addView(picker,new LinearLayout.LayoutParams(0,-2,1));
+        previewToggle = button(displayRail,false);
+        previewToggle.setTextSize(13);
+        previewToggle.setMinHeight(dp(48));
+        previewToggle.setPadding(dp(10),0,dp(10),0);
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(-2,-2);
+        toggleParams.setMarginStart(dp(6));
+        previewToggle.setLayoutParams(toggleParams);
+        previewToggle.setOnClickListener(v -> {
+            if (!local() || compact || live == null) return;
+            previewCollapsed = !previewCollapsed;
+            update();
+        });
         stage = new FrameLayout(this) {
             @Override protected void onMeasure(int w,int h) {
                 super.onMeasure(w,h);
@@ -157,6 +174,11 @@ public final class ControlActivity extends Activity {
             }
         };
         signal = new SignalView(this);
+        GradientDrawable previewPanel = new GradientDrawable();
+        previewPanel.setColor(ui.field);
+        previewPanel.setCornerRadius(dp(20));
+        stage.setBackground(previewPanel);
+        stage.setClipToOutline(true);
         stage.addView(signal,-1,-1);
         column.addView(stage,new LinearLayout.LayoutParams(-1,dp(244),1));
         conversation = new LivePanel(this, this::local);
@@ -165,7 +187,6 @@ public final class ControlActivity extends Activity {
         footer = block(column);
         modes = new LinearLayout(this);
         modes.setGravity(Gravity.CENTER);
-        footer.addView(modes,-1,-2);
         pip = shortcut(ui.t("系统小窗","系統小窗","Picture-in-picture"),v -> picture());
         shortcut(ui.t("悬浮窗","浮動視窗","Overlay"),v -> {
             if (!local() || live == null) return;
@@ -184,6 +205,7 @@ public final class ControlActivity extends Activity {
         hint = line(footer,14,muted,8);
         action = button(footer,true);
         action.setOnClickListener(v -> act());
+        footer.addView(modes,-1,-2);
         cancel = button(footer,false);
         cancel.setText(ui.t("取消","取消","Cancel"));
         cancel.setOnClickListener(v -> { armedAt = 0; update(); });
@@ -213,6 +235,11 @@ public final class ControlActivity extends Activity {
         setContentView(root);
         ControlNotice.render(this,ControlStore.read(this));
         layoutMode(isInPictureInPictureMode());
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("previewCollapsed",previewCollapsed);
+        super.onSaveInstanceState(state);
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
@@ -270,10 +297,13 @@ public final class ControlActivity extends Activity {
         boolean fixed = state.getBoolean("pinned");
         boolean multiple = ids != null && ids.length > 0 && (ids.length > 1 || live == null || fixed)
                 && ControlState.AUTO.equals(state.getString("mode")) && state.getBoolean("active");
-        picker.setVisibility(multiple && !compact ? View.VISIBLE : View.GONE);
-        if (!multiple || compact) return false;
+        boolean showTabs = (multiple || ids != null && ids.length == 1
+                && ControlState.AUTO.equals(state.getString("mode")) && state.getBoolean("active"))
+                && !compact;
+        picker.setVisibility(showTabs ? View.VISIBLE : View.GONE);
+        if (!showTabs) return false;
         boolean rebuild = !Arrays.equals(ids,screenIds) || !Arrays.equals(names,screenNames);
-        if (!rebuild && selectedId == displayId && pinned == fixed) return true;
+        if (!rebuild && selectedId == displayId && pinned == fixed) return multiple;
         if (rebuild) {
             choices.removeAllViews();
             screenIds = ids.clone();
@@ -288,14 +318,14 @@ public final class ControlActivity extends Activity {
             if (rebuild) {
                 chip = new TextView(this);
                 chip.setText(screenName(state,id,ui));
-                chip.setTextSize(15);
+                chip.setTextSize(14);
                 chip.setGravity(Gravity.CENTER);
                 chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 chip.setMinWidth(dp(66));
                 chip.setMaxWidth(dp(220));
                 chip.setSingleLine(true);
                 chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                chip.setPadding(dp(16),0,dp(16),0);
+                chip.setPadding(dp(12),0,dp(12),0);
                 chip.setFocusable(true);
                 chip.setFilterTouchesWhenObscured(true);
                 chip.setOnClickListener(v -> {
@@ -326,7 +356,7 @@ public final class ControlActivity extends Activity {
                 else picker.scrollTo(x,0);
             });
         }
-        return true;
+        return multiple;
     }
 
     @Override public void onPictureInPictureModeChanged(boolean small,Configuration c) {
@@ -487,9 +517,17 @@ public final class ControlActivity extends Activity {
         if (id <= 0 || getSystemService(android.hardware.display.DisplayManager.class).getDisplay(id) == null) id = -1;
         preview(!manual && active && started ? id : -1, s.getLong("previewGeneration"));
         boolean multiple = screens(s);
-        conversation.update(displayId, !compact && live != null && !waiting && !moving);
-        modes.setVisibility(live == null ? View.GONE : View.VISIBLE);
-        boolean canCheck = live != null && !compact && !waiting && !moving && !isInMultiWindowMode();
+        boolean canTogglePreview = !compact && live != null && !moving;
+        boolean previewVisible = live != null && (!previewCollapsed || compact);
+        previewToggle.setVisibility(canTogglePreview ? View.VISIBLE : View.GONE);
+        show(previewToggle,previewCollapsed ? ui.t("展开副屏","展開副螢幕","Show preview")
+                : ui.t("收起副屏","收起副螢幕","Hide preview"));
+        displayRail.setVisibility(canTogglePreview || picker.getVisibility() == View.VISIBLE
+                ? View.VISIBLE : View.GONE);
+        stage.setVisibility(live != null && previewCollapsed && !compact ? View.GONE : View.VISIBLE);
+        conversation.update(displayId, !compact && previewVisible && !waiting && !moving);
+        modes.setVisibility(previewVisible ? View.VISIBLE : View.GONE);
+        boolean canCheck = previewVisible && !compact && !waiting && !moving && !isInMultiWindowMode();
         checkTitle.setVisibility(canCheck ? View.VISIBLE : View.GONE);
         if (!canCheck || !phone) review.clear();
         signal.state(manual,waiting);
@@ -532,9 +570,13 @@ public final class ControlActivity extends Activity {
         int urgent = ui.dark ? 0xffffcb86 : 0xff934209;
         light.setColor(waiting ? urgent : (active || manual) ? ember : ink);
         status.setTextColor(waiting ? urgent : muted);
-        String operation = ui.operation(s.getString("label",""));
-        show(label,multiple && !operation.isEmpty() ? ui.t("当前操作 · ","目前操作 · ","Now · ") + operation : operation);
-        label.setVisibility(label.length() == 0 ? View.GONE : View.VISIBLE);
+        String rawOperation = s.getString("label","");
+        boolean generic = "Android MCP · 执行操作".equals(rawOperation) || "执行操作".equals(rawOperation);
+        String operation = generic && active ? "" : ui.operation(rawOperation);
+        if (operation.isEmpty() && live != null && picker.getVisibility() != View.VISIBLE)
+            operation = screenName(s,displayId,ui);
+        show(label,operation);
+        label.setVisibility(operation.isEmpty() ? View.GONE : View.VISIBLE);
         show(message,manual ? ui.detail(s.getString("detail","")) : waiting ? s.getString("message","") : "");
         message.setVisibility(message.length()==0 ? View.GONE : View.VISIBLE);
         show(hint,manual ? ui.t("交还后助手可继续操作，发布或发送仍需单独确认。","交還後助理可繼續操作，發佈或傳送仍需另外確認。",

@@ -126,6 +126,11 @@ public final class Ui {
     // access grant check. Translate only for display, never mutate the wire data.
     public String app(String name) {
         return switch (name) {
+            case "com.ss.android.ugc.aweme" -> t("抖音","抖音","Douyin");
+            case "tv.danmaku.bili" -> "bilibili";
+            case "com.tencent.mm" -> t("微信","微信","WeChat");
+            case "com.tencent.mobileqq" -> "QQ";
+            case "com.tencent.tim" -> "TIM";
             default -> name;
         };
     }
