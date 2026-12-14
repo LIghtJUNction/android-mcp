@@ -100,7 +100,10 @@ public final class KernelBundleTest {
         rejects(()->gate.invoke("click",args));
         gate.invoke("screen",args);
         time[0]+=45000;
-        rejects(()->gate.invoke("input",args));
+        try { gate.invoke("input",args); throw new AssertionError("expired kernel ticket"); }
+        catch (NavigationFailure expected) {
+            check(expected.code == NavigationFailure.Code.STALE_REVISION);
+        }
         check(steps[0]==1);
         rejects(()->KernelRoot.validate(new byte[193]));
         rejects(()->KernelRoot.validate(new byte[192]));
