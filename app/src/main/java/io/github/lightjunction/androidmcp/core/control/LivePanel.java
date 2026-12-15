@@ -25,17 +25,77 @@ final class LivePanel extends LinearLayout {
     private final LinearLayout messages;
     private final EditText draft;
     private final Button mark, undo, clear;
+    private Button send;
+    private Runnable onToolsChanged;
+    private final LinearLayout tools, compose;
+    private String lastRole="";
+    private long fetched;
+
+    boolean hasMessages(){return latest>0;}
+    boolean pending(){return "user".equals(lastRole)&&latest>fetched;}
+    boolean receivedReply(){return "assistant".equals(lastRole);}
+    long cursor(){return latest;}
     private int display = -1, boundDisplay = -1;
     private Draft pending;
     private String session = "";
     private long latest = -1;
     private boolean marking;
+    private Runnable markStart;
+    // Desk mode keeps the inline tools. On the phone the dock owns the toggle,
+    // and the edit controls replace the display picker while placing points.
+    void dockTools(LinearLayout parent, Runnable start, Runnable changed) {
+        markStart = start;
+        onToolsChanged = changed;
+        removeView(tools);
+        parent.addView(tools, -1, -2);
+        tools.setVisibility(GONE);
+        mark.setOnClickListener(null);
+        mark.setClickable(false);
+        mark.setFocusable(false);
+        tools.setPadding(0,0,0,dp(4));
+        mark.setMaxLines(1);
+        mark.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mark.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    void showChat(boolean open) {
+        int visibility=open ? VISIBLE : GONE;
+        if (compose.getVisibility()==visibility) return;
+        if (!open) {
+            draft.clearFocus();
+            requestFocus();
+        }
+        history.setVisibility(visibility);
+        compose.setVisibility(visibility);
+        setPadding(0,open ? dp(10) : 0,0,open ? dp(6) : 0);
+        if (open) {
+            PreviewMotion.reveal(compose);
+            history.post(() -> history.scrollTo(0, messages.getHeight()));
+        }
+    }
+
+    boolean isMarking() { return marking && getVisibility()==VISIBLE; }
+    boolean hasPoints() { return points.length()>0; }
+
+    void toggleMarking() {
+        if (!ready()) return;
+        marking = !marking;
+        controls();
+        if (marking && markStart!=null) {
+            requestFocus();
+            markStart.run();
+        }
+    }
     private JSONArray points = new JSONArray(), received = new JSONArray();
 
     LivePanel(Context context, BooleanSupplier local) {
+        this(context,local,Ui.of(context));
+    }
+
+    LivePanel(Context context, BooleanSupplier local, Ui ui) {
         super(context);
         this.local = local;
-        ui = Ui.of(context);
+        this.ui = ui;
         setOrientation(VERTICAL);
         setFocusableInTouchMode(true);
         setFilterTouchesWhenObscured(true);
@@ -56,13 +116,10 @@ final class LivePanel extends LinearLayout {
         history.addView(messages, -1, -2);
         addView(history, -1, -2);
 
-        LinearLayout tools = row();
-        mark = button(tools, ui.t("标记", "標記", "Mark"), () -> {
-            if (!ready()) return;
-            marking = !marking;
-            controls();
-        });
-        tools.addView(new Space(context), new LayoutParams(0, 1, 1));
+        tools = row();
+        mark = button(tools, ui.t("标记", "標記", "Mark"), this::toggleMarking);
+        mark.setLayoutParams(new LayoutParams(0,-2,1));
+        mark.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         undo = button(tools, ui.t("撤销", "復原", "Undo"), () -> {
             if (ready() && points.length() > 0) points.remove(points.length() - 1);
             controls();
@@ -71,8 +128,16 @@ final class LivePanel extends LinearLayout {
             if (ready()) points = new JSONArray();
             controls();
         });
-        LinearLayout compose = row();
-        draft = new EditText(context);
+        compose = row();
+        draft = new EditText(context) {
+            @Override protected void onTextChanged(CharSequence text,int start,int before,int count) {
+                super.onTextChanged(text,start,before,count);
+                updateSend();
+                // An IME can commit text without delivering any key events to the activity.
+                if (hasFocus() && hasWindowFocus() && context instanceof android.app.Activity host)
+                    host.onUserInteraction();
+            }
+        };
         draft.setHint(ui.t("告诉助手你的想法", "告訴助理你的想法", "Message the assistant"));
         draft.setHighlightColor(ui.ripple);
         draft.setTextColor(ui.ink);
@@ -89,8 +154,18 @@ final class LivePanel extends LinearLayout {
         draft.setBackground(shape(ui.field));
         draft.setPadding(dp(16), dp(10), dp(16), dp(10));
         compose.addView(draft, new LayoutParams(0, -2, 1));
-        Button send = button(compose, ui.t("发送", "傳送", "Send"), this::send);
-        send.setTextColor(ui.paper);
+        String sendLabel = ui.t("发送", "傳送", "Send");
+        send = button(compose, "", this::send);
+        send.setContentDescription(sendLabel);
+        send.setTooltipText(sendLabel);
+        send.setLayoutParams(new LayoutParams(dp(48),dp(48)));
+        send.setMinimumWidth(0);
+        send.setMinWidth(0);
+        PanelIcon arrow = new PanelIcon(ui.paper, PanelIcon.SEND);
+        arrow.setBounds(0,0,dp(22),dp(22));
+        send.setCompoundDrawablesRelative(arrow,null,null,null);
+        send.setPadding(dp(13),0,dp(13),0);
+        send.setCompoundDrawablePadding(0);
         send.setBackground(new RippleDrawable(ColorStateList.valueOf(ui.ripple), shape(ui.accent), null));
         ((LayoutParams) send.getLayoutParams()).leftMargin = dp(8);
         controls();
@@ -127,6 +202,8 @@ final class LivePanel extends LinearLayout {
         boundDisplay = -1;
         session = "";
         latest = -1;
+        lastRole="";
+        fetched=0;
         received = null;
         draft.setText("");
         messages.removeAllViews();
@@ -134,7 +211,7 @@ final class LivePanel extends LinearLayout {
     }
 
     void update(int displayId, boolean enabled) {
-        if (!enabled || displayId <= 0) { hide(); return; }
+        if (!enabled || displayId < 0) { hide(); return; }
         try {
             render(displayId, ControlStore.conversation(getContext(), displayId));
         } catch (JSONException | IllegalStateException e) { hide(); }
@@ -144,11 +221,12 @@ final class LivePanel extends LinearLayout {
         display = -1;
         setVisibility(GONE);
         overlay.setVisibility(GONE);
+        tools.setVisibility(GONE);
         draft.clearFocus();
     }
 
     private boolean ready() {
-        return display > 0 && !session.isEmpty() && isShown() && local.getAsBoolean();
+        return display >= 0 && !session.isEmpty() && isShown() && local.getAsBoolean();
     }
 
     private void render(int id, JSONObject thread) throws JSONException {
@@ -174,11 +252,17 @@ final class LivePanel extends LinearLayout {
             controls();
         }
         setVisibility(VISIBLE);
-        overlay.setVisibility(VISIBLE);
+        tools.setVisibility(id==0 || (markStart!=null && !marking) ? GONE : VISIBLE);
+        overlay.setVisibility(id==0?GONE:VISIBLE);
+        if(changed && markStart==null)draft.setHint(id==0?ui.t("给 Agent 留言","給 Agent 留言","Message the agent")
+                :ui.t("给这块副屏留言","給這塊副螢幕留言","Message this display"));
+        fetched=thread.optLong("fetched",0);
         JSONObject last = items.optJSONObject(items.length() - 1);
         long cursor = last == null ? 0 : last.getLong("id");
         if (!changed && latest == cursor) return;
+        boolean arrived = !changed && cursor > latest;
         latest = cursor;
+        lastRole=last==null?"":last.optString("role");
         received = last == null ? null : last.optJSONArray("markers");
         overlay.invalidate();
         boolean follow = changed || !history.canScrollVertically(1);
@@ -202,10 +286,12 @@ final class LivePanel extends LinearLayout {
             bubble.setBackground(shape(mine ? ui.matched : ui.field));
             LayoutParams params = new LayoutParams(-2, -2);
             params.gravity = mine ? Gravity.END : Gravity.START;
-            params.setMargins(mine ? dp(28) : 0, dp(6), mine ? 0 : dp(28), 0);
+            params.setMargins(mine ? dp(28) : 0, 0, mine ? 0 : dp(28), dp(7));
             messages.addView(bubble, params);
+            if (arrived && i == items.length()-1) PreviewMotion.reveal(bubble);
         }
         if (follow) history.post(() -> history.scrollTo(0, messages.getHeight()));
+        if (arrived && onToolsChanged!=null) onToolsChanged.run();
     }
 
     private void send() {
@@ -233,19 +319,47 @@ final class LivePanel extends LinearLayout {
         controls();
     }
 
+    private void updateSend() {
+        if (send == null) return;
+        boolean enabled = hasPoints() || !draft.getText().toString().trim().isEmpty();
+        send.setEnabled(enabled);
+        send.setAlpha(enabled ? 1f : .42f);
+    }
+
     private void controls() {
         boolean any = points.length() > 0;
         String title = marking ? ui.t("完成标记", "完成標記", "Done") : ui.t("标记画面", "標記畫面", "Mark");
-        mark.setText(title + (any ? "  " + points.length() + "/8" : ""));
+        if (markStart != null) {
+            title=ui.t("轻点画面","輕點畫面","Tap preview");
+            tools.setVisibility(isMarking() ? VISIBLE : GONE);
+            draft.setHint(any ? ui.t("已标记 %d 处","已標記 %d 處","%d marked",points.length())
+                    : ui.t("给这块副屏留言","給這塊副螢幕留言","Message this display"));
+        }
+        mark.setText(title + (any || marking ? "  " + points.length() + "/8" : ""));
         mark.setTextColor(marking ? ui.accent : ui.ink);
         mark.setSelected(marking);
         undo.setVisibility(any ? VISIBLE : GONE);
         clear.setVisibility(any ? VISIBLE : GONE);
+        updateSend();
+        if (onToolsChanged != null) onToolsChanged.run();
         overlay.invalidate();
     }
 
     private final class Marks extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private android.animation.ValueAnimator enter;
+        private float progress = 1;
+
+        private void place() {
+            if (enter != null) enter.cancel();
+            progress = 1;
+            if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+            enter = android.animation.ValueAnimator.ofFloat(0,1);
+            enter.setDuration(160);
+            enter.setInterpolator(PreviewMotion.SETTLE);
+            enter.addUpdateListener(a -> { progress = a.getAnimatedFraction(); invalidate(); });
+            enter.start();
+        }
 
         Marks(Context context) {
             super(context);
@@ -268,6 +382,7 @@ final class LivePanel extends LinearLayout {
                     try {
                         points.put(new JSONObject().put("x", e.getX()/getWidth()).put("y", e.getY()/getHeight()));
                         controls();
+                        place();
                         performClick();
                     } catch (JSONException ignored) { /* No non-finite coordinates. */ }
                 }
@@ -288,12 +403,18 @@ final class LivePanel extends LinearLayout {
                 if (!(x >= 0 && y >= 0 && x <= 1 && y <= 1)) continue;
                 x = Math.max(r, Math.min(getWidth() - r, x * getWidth()));
                 y = Math.max(r, Math.min(getHeight() - r, y * getHeight()));
+                canvas.save();
+                if (marks == points && i == points.length()-1 && progress < 1) {
+                    float scale=.55f + .45f * progress;
+                    canvas.scale(scale,scale,x,y);
+                }
                 paint.setColor(ui.paper);
                 canvas.drawCircle(x, y, r + dp(1), paint);
                 paint.setColor(marks == points ? ui.accent : ui.ink);
                 canvas.drawCircle(x, y, r, paint);
                 paint.setColor(ui.paper);
                 canvas.drawText(Integer.toString(i + 1), x, y - (paint.ascent() + paint.descent()) / 2, paint);
+                canvas.restore();
             }
         }
     }
@@ -312,6 +433,7 @@ final class LivePanel extends LinearLayout {
         button.setTextColor(ui.muted);
         button.setTextSize(14);
         button.setMinWidth(dp(48));
+        button.setMinimumWidth(dp(48));
         button.setMinHeight(dp(48));
         button.setPadding(dp(10), 0, dp(10), 0);
         button.setFilterTouchesWhenObscured(true);

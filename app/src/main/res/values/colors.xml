@@ -1,17 +1,17 @@
 <resources>
-    <color name="launcher_background">#100E0D</color>
+    <color name="launcher_background">#0E1014</color>
     <style name="ControlLightTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFFAF5</item>
-        <item name="android:colorAccent">#AE3A12</item>
+        <item name="android:windowBackground">#FAFBFD</item>
+        <item name="android:colorAccent">#3659BC</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#FFFAF5</item>
-        <item name="android:navigationBarColor">#FFFAF5</item>
+        <item name="android:statusBarColor">#FAFBFD</item>
+        <item name="android:navigationBarColor">#FAFBFD</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>
     <style name="ControlDarkTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/launcher_background</item>
-        <item name="android:colorAccent">#FF895D</item>
+        <item name="android:colorAccent">#A7BDFF</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@color/launcher_background</item>

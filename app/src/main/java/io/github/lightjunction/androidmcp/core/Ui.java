@@ -38,16 +38,16 @@ public final class Ui {
         language = localeChoice.equals("system") ? languageOf(device) : localeChoice;
         locale = Locale.forLanguageTag(language);
         dark = themeChoice.equals("system") ? night : themeChoice.equals("dark");
-        paper = dark ? 0xff100e0d : 0xfffffaf5;
-        ink = dark ? 0xfffff5eb : 0xff231c19;
-        muted = dark ? 0xffbcb1a9 : 0xff6a5c55;
-        accent = dark ? 0xffff895d : 0xffae3a12;
-        field = dark ? 0xff251f1d : 0xfff0e8df;
-        dim = dark ? 0xff907f77 : 0xff85756c;
-        matched = dark ? 0xff532b1a : 0xffffdec9;
+        paper = dark ? 0xff0e1014 : 0xfffafbfd;
+        ink = dark ? 0xfff3f5fa : 0xff181c25;
+        muted = dark ? 0xffa4adbe : 0xff606776;
+        accent = dark ? 0xffa7bdff : 0xff3659bc;
+        field = dark ? 0xff1b1f27 : 0xffedf1f8;
+        dim = dark ? 0xff8792a7 : 0xff747c8b;
+        matched = dark ? 0xff23345b : 0xffdfe8ff;
         error = dark ? 0xffffa58b : 0xff992a17;
-        ripple = dark ? 0x38ffdfc5 : 0x24a53c1a;
-        track = dark ? 0xff605650 : 0xffb8a79d;
+        ripple = dark ? 0x38b5caff : 0x24355abe;
+        track = dark ? 0xff495369 : 0xffb3bdd0;
     }
 
     private static String languageOf(Locale device) {
@@ -157,6 +157,8 @@ public final class Ui {
             case "查看页面" -> t(action,"檢視頁面","Viewing page");
             case "编辑内容" -> t(action,"編輯內容","Editing");
             case "滚动页面" -> t(action,"捲動頁面","Scrolling");
+            case "切换标签" -> t(action,"切換分頁","Switching tabs");
+            case "识别标签" -> t(action,"辨識分頁","Checking tabs");
             case "点击控件" -> t(action,"點按控制項","Tapping");
             case "打开应用" -> t(action,"開啟應用程式","Opening app");
             case "请求夺舍" -> t(action,"請求奪舍","Requesting display transfer");
