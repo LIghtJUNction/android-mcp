@@ -134,7 +134,8 @@ public final class Ui {
     // These values are persisted by older controllers and are also used by the
     // access grant check. Translate only for display, never mutate the wire data.
     public String app(String name) {
-        if (packages==null || name==null || name.indexOf('.')<=0) return name;
+        if (name==null || name.indexOf('.')<=0) return name;
+        if (packages==null) return shortName(name);
         String cached=names.get(name);
         if (cached!=null) return cached;
         String label=name;
@@ -143,8 +144,20 @@ public final class Ui {
                     .toString().replace('\n',' ').replace('\r',' ').trim();
             if (!text.isEmpty()) label=text;
         } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException ignored) { }
+        if (name.equals(label)) label=shortName(name);
         names.put(name,label);
         return label;
+    }
+
+    private String shortName(String name) {
+        return switch (name) {
+            case "com.ss.android.ugc.aweme" -> t("抖音","抖音","Douyin");
+            case "tv.danmaku.bili" -> "bilibili";
+            case "com.tencent.mm" -> t("微信","微信","WeChat");
+            case "com.tencent.mobileqq" -> "QQ";
+            case "com.tencent.tim" -> "TIM";
+            default -> name;
+        };
     }
 
     public String operation(String label) {

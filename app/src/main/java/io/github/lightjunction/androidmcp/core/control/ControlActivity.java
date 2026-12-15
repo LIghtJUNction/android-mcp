@@ -90,6 +90,7 @@ public final class ControlActivity extends Activity {
         muted = ui.muted;
         ember = ui.accent;
         super.onCreate(saved);
+        folded = saved != null && saved.getBoolean("previewCollapsed") && !isInPictureInPictureMode();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         root = new FrameLayout(this) {
@@ -237,7 +238,7 @@ public final class ControlActivity extends Activity {
         });
         togglePreview=iconButton(previewBar,PanelIcon.FOLD,"");
         togglePreview.setOnClickListener(v->{
-            if(!onPhone()||compact)return;
+            if(!local()||compact)return;
             folded=!folded;
             update();
             if (folded) PreviewMotion.reveal(overview);
@@ -357,6 +358,11 @@ public final class ControlActivity extends Activity {
         setContentView(root);
         ControlNotice.render(this,ControlStore.read(this));
         layoutMode(isInPictureInPictureMode());
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("previewCollapsed",folded);
+        super.onSaveInstanceState(state);
     }
 
     @Override public Object onRetainNonConfigurationInstance() {
@@ -525,7 +531,10 @@ public final class ControlActivity extends Activity {
 
     // Pinned preview and current operation may refer to different displays.
     static String operation(Bundle state,Ui ui) {
-        String text=ui.operation(state.getString("label",""));
+        String raw=state.getString("label","");
+        if (state.getBoolean("active") && ("执行操作".equals(raw) || "Android MCP · 执行操作".equals(raw)))
+            return "";
+        String text=ui.operation(raw);
         int id=state.getInt("operationDisplayId",-1);
         int split=text.indexOf(" · ");
         if (id<=0 || split<0 || state.getIntArray("displayIds")==null) return text;
