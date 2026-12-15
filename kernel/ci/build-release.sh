@@ -21,7 +21,13 @@ commit=b97c62c4e7d1e80fb6a2cb0cb381f03bbcd26a4e
 target=android12-5.10
 pair=$work/inputs/$target
 export ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- LC_ALL=C
-export PATH="${GKI_LLVM:?NDK r23 LLVM bin directory}:$PATH"
+# Kbuild derives CFI symbol addresses from disassembly. A partial NDK must
+# not fall through to a different objdump or readelf on the runner's PATH.
+: "${GKI_LLVM:?NDK r23 LLVM bin directory}"
+for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
+    [[ -x "$GKI_LLVM/$tool" ]] || { echo "Incomplete NDK r23 LLVM directory, missing $tool" >&2; exit 2; }
+done
+export PATH="$GKI_LLVM:$PATH"
 # ld.lld hashes debug paths before llvm-strip removes them. Compile release
 # modules without DWARF so build IDs are stable across temporary directories.
 export KCFLAGS=-g0
