@@ -192,6 +192,12 @@ public org.json.JSONObject call(String name, org.json.JSONObject args)
 
 每组提供 1 至 256 个工具。每个定义包含 name、description 和对象类型的 inputSchema。工具名匹配 `[a-z][a-z0-9_]{0,63}`，调用收到组内原名。插件自行验证参数，避免在异常或日志中输出敏感内容。
 
+### 导航失败时如何判断原因
+
+Core 拒绝导航时，已知原因同时出现在 `result.structuredContent.error_code` 和 `content[0].text` 的方括号前缀中，`isError` 仍为 `true`。`SCREEN_REQUIRED` 表示缺少页面版本，`STALE_REVISION` 表示版本已失效或不适用于本次操作，`CONTROL_BUSY` 表示上一步尚未结束。请先核对页面，不要自动重放操作。
+
+API v1 插件可用 `throw new IllegalArgumentException("AMCP:FOREGROUND_BUSY")` 明确报告目标应用正在其他屏幕使用。也支持完整标记 `AMCP:UNSUPPORTED_PROFILE`（不支持该应用配置）和 `AMCP:STALE_REVISION`。标记不能附加参数。Core 不会从普通参数异常或工具返回的数据猜测原因，旧插件需要主动接入才能报告这些插件侧错误。
+
 ### 插件如何共用限频记录
 
 旧版插件按已安装的插件包名计数。Core 把普通调用计为一次操作，把 `screen` 计为一次读屏。需要页面版本的工具应先通过同组 `screen` 返回 `revision`。Core 只向客户端发放一次性版本，执行时再传回原值。缺少读屏校验的旧版导航工具需要升级。

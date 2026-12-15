@@ -62,7 +62,7 @@ final class KernelControl implements Router.Call {
     }
 
     @Override public JSONObject invoke(String name, JSONObject args) throws Exception {
-        if (!busy.compareAndSet(false,true)) throw new IllegalStateException("内核控制忙，请稍后重新读屏");
+        if (!busy.compareAndSet(false,true)) throw new NavigationFailure(NavigationFailure.Code.CONTROL_BUSY);
         try {
             String pkg = args.getString("package");
             byte[] scope = MessageDigest.getInstance("SHA-256")
@@ -87,8 +87,10 @@ final class KernelControl implements Router.Call {
             int end = REVISION;
             while (end < SIZE && accepted.get(end) != 0) end++;
             long at = accepted.getLong(8);
-            if (end == SIZE || end == REVISION || at <= 0 || at > budget.now() || budget.now()-at >= 45_000)
-                throw new IllegalStateException("内核会话已过期，请重新读屏");
+            if (end == SIZE || end == REVISION || at <= 0 || at > budget.now())
+                throw new IllegalStateException("内核响应无效，请重新读屏");
+            if (budget.now()-at >= 45_000)
+                throw new NavigationFailure(NavigationFailure.Code.STALE_REVISION);
             String revision = new String(accepted.array(),REVISION,end-REVISION,US_ASCII);
             budget.take(pkg,ActionBudget.Kind.STEP,at);
             JSONObject original = new JSONObject(args.toString()).put("revision",revision);
