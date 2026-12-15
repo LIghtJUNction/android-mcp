@@ -71,6 +71,15 @@ final class KernelControl implements Router.Call {
                 long at = budget.take(pkg,ActionBudget.Kind.READ,-1);
                 exchange(SCREEN,scope,at,null,null);
                 JSONObject page = android.invoke(name,args);
+                String state = page.optString("pageState");
+                // A visible window is not necessarily an actionable page. Keep a
+                // negative read result intact, but never forward even a stale
+                // adapter revision to the kernel as a page presentation.
+                if (Boolean.FALSE.equals(page.opt("ready")) || "no_controls".equals(state)
+                        || "waiting_for_window".equals(state)) {
+                    page.remove("revision");
+                    return page.put("navigationState","NEED_READ").put("backend","lkm");
+                }
                 ByteBuffer result = exchange(PRESENT,scope,0,null,page.getString("revision"));
                 String ticket = hex(result.array(),TICKET,16);
                 if (ticket.equals("0".repeat(32))) throw new IllegalStateException("内核未签发操作凭证");

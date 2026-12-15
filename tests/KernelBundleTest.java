@@ -110,11 +110,48 @@ public final class KernelBundleTest {
         rejects(()->KernelRoot.validate(ByteBuffer.allocate(192).order(ByteOrder.nativeOrder())
                 .putInt(1).putInt(7).array()));
     }
+    private static void unavailablePage(Path dir) throws Exception {
+        long[] now={200_000};
+        int[] read={0};
+        int[] mutations={0};
+        var transport=new Channel();
+        var budget=new ActionBudget(()->now[0],dir);
+        Router.Call handler=(name,args)->{
+            if (!"screen".equals(name)) {
+                mutations[0]++;
+                throw new AssertionError("non-actionable page reached a mutation");
+            }
+            return switch (read[0]++) {
+                case 0, 4 -> new JSONObject().put("revision","a");
+                case 1 -> new JSONObject().put("pageState","no_controls").put("revision","a");
+                case 2 -> new JSONObject().put("pageState","waiting_for_window");
+                default -> new JSONObject().put("ready",false).put("revision","a");
+            };
+        };
+        var gate=new KernelControl(budget,handler,transport,"sample/1");
+        var args=new JSONObject().put("package","com.example.app");
+        String oldTicket=gate.invoke("screen",args).getString("revision");
+        for (int i=0;i<3;i++) {
+            now[0]+=3000;
+            JSONObject page=gate.invoke("screen",args);
+            check(!transport.armed && !page.has("revision"));
+            check("NEED_READ".equals(page.getString("navigationState")));
+            check("lkm".equals(page.getString("backend")));
+            rejects(()->gate.invoke("click",new JSONObject(args.toString()).put("revision",oldTicket)));
+        }
+        check(mutations[0]==0);
+        now[0]+=3000;
+        JSONObject recovered=gate.invoke("screen",args);
+        check(transport.armed && recovered.has("revision"));
+        check("READY".equals(recovered.getString("navigationState")));
+    }
+
     public static void main(String[] args) throws Exception {
         Path temp=Files.createTempDirectory("amcp-test");
         try {
             bundle(temp.resolve("fake.apk"));
             ticket(temp);
+            unavailablePage(temp);
         } finally {
             try(var files=Files.list(temp)) { for(Path file:files.toList()) Files.delete(file); }
             Files.delete(temp);
