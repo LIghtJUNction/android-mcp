@@ -24,7 +24,7 @@ final class AppearanceSheet extends Dialog {
     private final Ui initial;
     private Ui draft;
     private LinearLayout page, segment;
-    private TextView title, done, themeHeading, languageHeading;
+    private TextView version, title, done, themeHeading, languageHeading;
     private Switch standby;
     private TextView explanation, timeout, lock;
     private final TextView[] languages = new TextView[LOCALES.length];
@@ -129,6 +129,14 @@ final class AppearanceSheet extends Dialog {
         explanation.setPadding(dp(10),0,dp(10),dp(6));
         timeout = systemLink("android.settings.SCREEN_TIMEOUT_SETTINGS",Settings.ACTION_DISPLAY_SETTINGS);
         lock = systemLink("oplus.intent.action.settings.SCREEN_LOCK",Settings.ACTION_SECURITY_SETTINGS);
+        version = text(page,12,false);
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(0,dp(14),0,dp(8));
+        try {
+            version.setText("Android MCP  " + owner.getPackageManager().getPackageInfo(owner.getPackageName(),0).versionName);
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            version.setVisibility(View.GONE);
+        }
         repaint();
         setContentView(scroll);
         window.setLayout(Math.min(dp(500),owner.getResources().getDisplayMetrics().widthPixels),-2);
@@ -184,6 +192,7 @@ final class AppearanceSheet extends Dialog {
         page.setBackground(round(u.paper,dp(28)));
         title.setText(u.t("语言与外观","語言與外觀","Language & theme"));
         title.setTextColor(u.ink);
+        version.setTextColor(u.muted);
         done.setText(u.t("完成","完成","Done"));
         done.setTextColor(u.accent);
         done.setBackground(ripple(0));

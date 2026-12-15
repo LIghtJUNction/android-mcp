@@ -20,8 +20,13 @@ public final class Ui {
     public final boolean dark;
     public final int paper, ink, muted, accent, field, dim, matched, error, ripple, track;
     private final Locale locale;
+    private final android.content.pm.PackageManager packages;
+    private final android.util.LruCache<String,String> names;
 
-    private Ui(String lang, String mode, Locale device, boolean night) {
+    private Ui(String lang, String mode, Locale device, boolean night,
+               android.content.pm.PackageManager packages) {
+        this.packages=packages;
+        names=packages==null?null:new android.util.LruCache<>(32);
         localeChoice = switch (lang) {
             case "zh-Hans", "zh-Hant", "en" -> lang;
             default -> "system";
@@ -33,16 +38,16 @@ public final class Ui {
         language = localeChoice.equals("system") ? languageOf(device) : localeChoice;
         locale = Locale.forLanguageTag(language);
         dark = themeChoice.equals("system") ? night : themeChoice.equals("dark");
-        paper = dark ? 0xff100e0d : 0xfffffaf5;
-        ink = dark ? 0xfffff5eb : 0xff231c19;
-        muted = dark ? 0xffbcb1a9 : 0xff6a5c55;
-        accent = dark ? 0xffff895d : 0xffae3a12;
-        field = dark ? 0xff251f1d : 0xfff0e8df;
-        dim = dark ? 0xff907f77 : 0xff85756c;
-        matched = dark ? 0xff532b1a : 0xffffdec9;
+        paper = dark ? 0xff0e1014 : 0xfffafbfd;
+        ink = dark ? 0xfff3f5fa : 0xff181c25;
+        muted = dark ? 0xffa4adbe : 0xff606776;
+        accent = dark ? 0xffa7bdff : 0xff3659bc;
+        field = dark ? 0xff1b1f27 : 0xffedf1f8;
+        dim = dark ? 0xff8792a7 : 0xff747c8b;
+        matched = dark ? 0xff23345b : 0xffdfe8ff;
         error = dark ? 0xffffa58b : 0xff992a17;
-        ripple = dark ? 0x38ffdfc5 : 0x24a53c1a;
-        track = dark ? 0xff605650 : 0xffb8a79d;
+        ripple = dark ? 0x38b5caff : 0x24355abe;
+        track = dark ? 0xff495369 : 0xffb3bdd0;
     }
 
     private static String languageOf(Locale device) {
@@ -58,9 +63,13 @@ public final class Ui {
     }
 
     public static Ui resolve(String saved, Locale device, boolean night) {
+        return resolve(saved,device,night,null);
+    }
+
+    private static Ui resolve(String saved,Locale device,boolean night,android.content.pm.PackageManager packages) {
         int split = saved.indexOf('/');
-        if (split <= 0 || split != saved.lastIndexOf('/')) return new Ui("system","system",device,night);
-        return new Ui(saved.substring(0,split),saved.substring(split+1),device,night);
+        if (split <= 0 || split != saved.lastIndexOf('/')) return new Ui("system","system",device,night,packages);
+        return new Ui(saved.substring(0,split),saved.substring(split+1),device,night,packages);
     }
 
     public static String encode(String lang, String theme) { return lang + "/" + theme; }
@@ -77,7 +86,7 @@ public final class Ui {
     public static Ui preview(Context c,String saved) {
         Configuration config = c.getResources().getConfiguration();
         Locale device = config.getLocales().isEmpty() ? Locale.getDefault() : config.getLocales().get(0);
-        return resolve(saved,device,(config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+        return resolve(saved,device,(config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES,c.getPackageManager());
     }
 
     public void save(Context context) {
@@ -125,6 +134,22 @@ public final class Ui {
     // These values are persisted by older controllers and are also used by the
     // access grant check. Translate only for display, never mutate the wire data.
     public String app(String name) {
+        if (name==null || name.indexOf('.')<=0) return name;
+        if (packages==null) return shortName(name);
+        String cached=names.get(name);
+        if (cached!=null) return cached;
+        String label=name;
+        try {
+            String text=packages.getApplicationLabel(packages.getApplicationInfo(name,0))
+                    .toString().replace('\n',' ').replace('\r',' ').trim();
+            if (!text.isEmpty()) label=text;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException ignored) { }
+        if (name.equals(label)) label=shortName(name);
+        names.put(name,label);
+        return label;
+    }
+
+    private String shortName(String name) {
         return switch (name) {
             case "com.ss.android.ugc.aweme" -> t("抖音","抖音","Douyin");
             case "tv.danmaku.bili" -> "bilibili";
@@ -145,6 +170,8 @@ public final class Ui {
             case "查看页面" -> t(action,"檢視頁面","Viewing page");
             case "编辑内容" -> t(action,"編輯內容","Editing");
             case "滚动页面" -> t(action,"捲動頁面","Scrolling");
+            case "切换标签" -> t(action,"切換分頁","Switching tabs");
+            case "识别标签" -> t(action,"辨識分頁","Checking tabs");
             case "点击控件" -> t(action,"點按控制項","Tapping");
             case "打开应用" -> t(action,"開啟應用程式","Opening app");
             case "请求夺舍" -> t(action,"請求奪舍","Requesting display transfer");

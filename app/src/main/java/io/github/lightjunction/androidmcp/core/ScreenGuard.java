@@ -28,7 +28,7 @@ final class ScreenGuard implements Router.Call {
         if (name.equals("status") || plugin == null && (name.equals("apps") || name.equals("set")))
             return delegate.invoke(name, args);
         if (!busy.compareAndSet(false, true))
-            throw new IllegalStateException("上一步尚未结束，请稍后重新读取页面");
+            throw new NavigationFailure(NavigationFailure.Code.CONTROL_BUSY);
         try {
             return run(name, args);
         } finally { busy.set(false); }
@@ -60,7 +60,8 @@ final class ScreenGuard implements Router.Call {
         if (saved == null || !app.equals(saved.app) || !target.equals(saved.target) || epoch != saved.epoch
                 || !saved.ticket.equals(args.opt("revision")) || budget.now() - saved.at >= 45_000
                 || args.has("displayId") && saved.display != args.optInt("displayId", -1))
-            throw new IllegalStateException("请先读取同一应用和屏幕的最新 screen，再执行一步操作");
+            throw new NavigationFailure(args.isNull("revision")
+                    ? NavigationFailure.Code.SCREEN_REQUIRED : NavigationFailure.Code.STALE_REVISION);
         page = null; // Timeouts and failures can have side effects, so don't allow retries.
         budget.take(app, STEP, saved.at);
         JSONObject original = new JSONObject(args.toString()).put("revision", saved.nativeId);

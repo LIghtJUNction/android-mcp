@@ -123,7 +123,7 @@ final class Plugins {
             synchronized (this) {
                 if (retired) throw new IllegalStateException("Plugin changed");
                 if (inFlight.contains("") || (key.isEmpty() && !inFlight.isEmpty()) || !inFlight.add(key))
-                    throw new IllegalStateException("插件正在执行上一步，请稍后核对页面");
+                    throw new NavigationFailure(NavigationFailure.Code.CONTROL_BUSY);
             }
             try {
                 if (scope!=null) scope.checkPackage(args);
@@ -132,6 +132,8 @@ final class Plugins {
                 return result;
             } catch (InvocationTargetException failure) {
                 report(PluginJournal.Event.CALL_FAILED);
+                NavigationFailure navigation = NavigationFailure.fromAdapter(failure.getCause());
+                if (navigation != null) throw navigation;
                 if (failure.getCause() instanceof IllegalStateException stopped) throw stopped;
                 throw failure;
             } finally {

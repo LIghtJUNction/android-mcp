@@ -134,6 +134,10 @@ public final class Rpc {
             text = Objects.requireNonNull(data.toString());
             if (text.length() > RESULT_LIMIT) throw new IllegalStateException("结果过大，请缩小范围");
             result.put("structuredContent", data).put("isError", false);
+        } catch (NavigationFailure failure) {
+            String code = failure.code.name();
+            text = "[" + code + "] " + failure.getMessage();
+            result.put("isError", true).put("structuredContent", new JSONObject().put("error_code", code));
         } catch (Exception e) {
             String detail = e.getMessage();
             text = (e instanceof IllegalArgumentException || e instanceof IllegalStateException)

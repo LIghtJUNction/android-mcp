@@ -16,6 +16,10 @@ final class SignalView extends View {
     private final ValueAnimator drift = ValueAnimator.ofFloat(0,1);
     private final float[][] field = new float[24][];
     private final float[] phase = new float[24];
+    // Four small alpha masks share the same geometry on both sides and across
+    // themes. Keep a little differential rotation without redrawing 5,184 dots.
+    private final Bitmap[] arcs = new Bitmap[4];
+    private final RectF bounds = new RectF(-32,-92,96,92);
     private final RadialGradient halo;
     private float progress = 1, time;
     private boolean manual, urgent;
@@ -74,7 +78,32 @@ final class SignalView extends View {
         }
     }
 
+    private void cacheArcs() {
+        if (arcs[0]!=null) return;
+        int scale=4;
+        Paint dot=new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setStrokeCap(Paint.Cap.ROUND);
+        for (int band=0;band<arcs.length;band++) {
+            Bitmap mask=Bitmap.createBitmap((int)bounds.width()*scale,
+                    (int)bounds.height()*scale,Bitmap.Config.ALPHA_8);
+            Canvas canvas=new Canvas(mask);
+            canvas.scale(scale,scale);
+            canvas.translate(-bounds.left,-bounds.top);
+            for(int lane=band*6;lane<band*6+6;lane++) {
+                dot.setStrokeWidth(.52f+phase[lane]*.26f);
+                for(int part=0;part<9;part++) {
+                    int distance=Math.abs(part-4);
+                    dot.setAlpha((int)((.24f+.76f*phase[lane])*(140-29*distance)));
+                    canvas.drawPoints(field[lane],part*24,24,dot);
+                }
+            }
+            arcs[band]=mask;
+        }
+        pen.setFilterBitmap(true);
+    }
+
     @Override protected void onDraw(Canvas c) {
+        cacheArcs();
         float scale = Math.min(getWidth(),getHeight()) / 168f;
         c.translate(getWidth()/2f,getHeight()/2f);
         c.scale(scale,scale);
@@ -89,16 +118,11 @@ final class SignalView extends View {
             c.save();
             c.rotate(side*180 + 34 + 10*time + handed*24*(progress-1));
             pen.setColor((side==0)==manual ? ui.ink : accent);
-            for (int i=0;i<field.length;i++) {
+            pen.setAlpha((int)(255*progress));
+            for (int band=0;band<arcs.length;band++) {
                 c.save();
-                c.rotate((time-.5f)*i*.9f);
-                pen.setStrokeWidth(.52f+phase[i]*.26f);
-                float[] xy = field[i];
-                for (int part=0;part<9;part++) {
-                    int distance = Math.abs(part-4);
-                    pen.setAlpha((int)(progress*(.24f+.76f*phase[i])*(140-29*distance)));
-                    c.drawPoints(xy,part*24,24,pen);
-                }
+                c.rotate((time-.5f)*(band*6+2.5f)*.9f);
+                c.drawBitmap(arcs[band],null,bounds,pen);
                 c.restore();
             }
             c.restore();

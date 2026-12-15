@@ -1,0 +1,6 @@
+id=android_mcp_kernel
+name=Android MCP Kernel
+version=1.2.0
+versionCode=3
+author=LIghtJUNction
+description=Verifies and loads the Android MCP session and broker modules after boot. Read-only channel statistics are available with amcp-bridge --status.

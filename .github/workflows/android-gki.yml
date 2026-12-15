@@ -1,0 +1,64 @@
+name: Android MCP kernel
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-gki.yml'
+      - 'kernel/**'
+  push:
+    branches: [main]
+    tags: ['kernel-v*']
+    paths:
+      - '.github/workflows/android-gki.yml'
+      - 'kernel/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check scripts and exercise the installer in a simulated environment
+        shell: bash
+        run: |
+          for script in kernel/{ci,magisk,tests}/*.sh; do bash -n "$script"; done
+          python3 -m compileall -q kernel/ci kernel/bundle
+          cc -Wall -Wextra -Werror -fsyntax-only -Ikernel kernel/magisk/bridge.c
+          bash kernel/tests/boot.sh
+
+  magisk:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/kernel-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: ''
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends bison flex kmod libelf-dev zip unzip
+          sdkmanager --install 'ndk;23.0.7599858' 'ndk;30.0.16248370'
+      - name: Build and check android12-5.10-2025-05_r1 ARM64 modules and Magisk ZIP
+        run: |
+          export GKI_LLVM="$ANDROID_HOME/ndk/23.0.7599858/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          bash kernel/ci/build-release.sh "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Android-MCP-Kernel-android12-5.10-arm64
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

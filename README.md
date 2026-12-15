@@ -101,7 +101,9 @@ Android MCP 支持 Android 12 及以上版本。安装配套插件后，可在�
 
 ## 内核连接
 
-公开仓库只提供用户空间框架。普通 Core 构建不包含内核模块、开机加载包或私有应用插件。内核连接负责校验一次操作所需的页面版本，不读取聊天内容。
+[内核模块及技术报告](kernel/README.md)和[通用控制插件](extensions/android/)提供独立源码。普通 Core 构建不内置内核模块或应用适配器。内核负责检查页面版本和一次操作的有效期，Android 用户空间负责读屏、点击与输入。
+
+[Magisk 安装包](https://github.com/LIghtJUNction/android-mcp/releases/tag/kernel-v1.2.0)仅针对 ARM64、4 KiB 页和 `5.10-android12-9` KMI。请先核对内核标识、页大小和 SHA-256。其他设备不要尝试强制加载。
 
 使用配套版本时，先确认设备已经加载匹配的模块。在主屏打开「插件管理」，点「连接内核模块」并在 Root 管理器中授权 Android MCP。插件的启停、工具范围和参数都在手机上设置。
 
@@ -110,6 +112,8 @@ Android MCP 支持 Android 12 及以上版本。安装配套插件后，可在�
 在「插件管理 → 副屏应用」中可按名称或包名搜索。搜索时，「全选」「反选」「清空」只修改匹配项，点「保存」后生效。清空后保存会停用所有副屏应用。清除搜索词，点「全选」并保存可恢复默认范围。
 
 从 1.6.3 起，配套的通用副屏插件在启动应用前检查内核连接。读屏后，响应中的 `backend` 为 `lkm`。页面版本只能在同一应用和同一副屏使用一次，45 秒后失效。切换接管状态或页面发生变化后，请重新读屏。断开内核连接后仍可查看状态和释放副屏。
+
+副屏正在绘制、等待窗口或应用没有提供可操作控件时，配套驱动可以返回 `pageState=no_controls` 或 `waiting_for_window`。Core 保留这一状态并返回 `navigationState=NEED_READ`，不签发页面版本。此时不要沿用旧版本或盲点坐标。若别的应用读屏正常，先在同一副屏使用目标应用专用入口复测；仍无控件时核对该应用与配套驱动的版本。
 
 ## 每次只操作一步
 
@@ -190,6 +194,12 @@ public org.json.JSONObject call(String name, org.json.JSONObject args)
 
 每组提供 1 至 256 个工具。每个定义包含 name、description 和对象类型的 inputSchema。工具名匹配 `[a-z][a-z0-9_]{0,63}`，调用收到组内原名。插件自行验证参数，避免在异常或日志中输出敏感内容。
 
+### 导航失败时如何判断原因
+
+Core 拒绝导航时，已知原因同时出现在 `result.structuredContent.error_code` 和 `content[0].text` 的方括号前缀中，`isError` 仍为 `true`。`SCREEN_REQUIRED` 表示缺少页面版本，`STALE_REVISION` 表示版本已失效或不适用于本次操作，`CONTROL_BUSY` 表示上一步尚未结束。请先核对页面，不要自动重放操作。
+
+API v1 插件可用 `throw new IllegalArgumentException("AMCP:FOREGROUND_BUSY")` 明确报告目标应用正在其他屏幕使用。也支持完整标记 `AMCP:UNSUPPORTED_PROFILE`（不支持该应用配置）和 `AMCP:STALE_REVISION`。标记不能附加参数。Core 不会从普通参数异常或工具返回的数据猜测原因，旧插件需要主动接入才能报告这些插件侧错误。
+
 ### 插件如何共用限频记录
 
 旧版插件按已安装的插件包名计数。Core 把普通调用计为一次操作，把 `screen` 计为一次读屏。需要页面版本的工具应先通过同组 `screen` 返回 `revision`。Core 只向客户端发放一次性版本，执行时再传回原值。缺少读屏校验的旧版导航工具需要升级。
@@ -206,7 +216,7 @@ Core 在加载时传入回调。插件在每次实际读屏、操作或启动之
 
 ## 构建与测试
 
-公开构建只包含 `:app` 模块。示例在 `examples/zip-plugin/`，可单独构建。本机的 `plugins/` 目录由 Git 忽略，公开源码包和普通 Core 构建均不包含私有适配器。
+Gradle 默认仅构建 `:app`。内核构建见 [Android MCP kernel](.github/workflows/android-gki.yml)，通用控制插件在 `extensions/android/`，示例在 `examples/zip-plugin/`。设备上的专用应用适配器仍留在本机。
 
 使用 JDK 21、Gradle 8.10.2、Android SDK 36 和 Build Tools 35.0.0。设置 ANDROID_HOME，另将 JSON_JAR 指向 org.json:json:20250107 的 JAR。
 

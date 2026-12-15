@@ -1,0 +1,41 @@
+name: Android generic control
+on:
+  push:
+    branches: [main]
+    paths: ['extensions/android/**', '.github/workflows/android-control.yml', 'app/src/main/java/**', 'tests/sensors/generate.sh']
+  pull_request:
+    paths: ['extensions/android/**', '.github/workflows/android-control.yml', 'app/src/main/java/**', 'tests/sensors/generate.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plugin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: ''
+      - name: Compile against Core and test the plugin archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0'
+          export JSON_JAR="$RUNNER_TEMP/json-20250107.jar"
+          curl --proto '=https' -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20250107/json-20250107.jar -o "$JSON_JAR"
+          echo "85d4c1ab192d3117fd02c7fff1ec0fe63ade45cf56def7fe950ef060cf06e99f  $JSON_JAR" | sha256sum -c -
+          bash extensions/android/build.sh --test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Android-MCP-Generic-Control
+          path: |
+            extensions/android/build/android-control.zip
+            extensions/android/build/android-control.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
