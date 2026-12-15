@@ -1,0 +1,17 @@
+load("//build/kernel/kleaf:kernel.bzl", "kernel_module")
+
+kernel_module(
+    name = "modules",
+    kernel_build = "//common:kernel_aarch64",
+    srcs = [
+        "Makefile",
+        "amcp_broker.c",
+        "amcp_internal.h",
+        "amcp_session.c",
+        "amcp_uapi.h",
+    ],
+    outs = [
+        "amcp_session.ko",
+        "amcp_broker.ko",
+    ],
+)

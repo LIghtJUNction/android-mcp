@@ -101,7 +101,9 @@ Android MCP 支持 Android 12 及以上版本。安装配套插件后，可在�
 
 ## 内核连接
 
-公开仓库只提供用户空间框架。普通 Core 构建不包含内核模块、开机加载包或私有应用插件。内核连接负责校验一次操作所需的页面版本，不读取聊天内容。
+[内核模块及技术报告](kernel/README.md)和[通用控制插件](extensions/android/)提供独立源码。普通 Core 构建不内置内核模块或应用适配器。内核负责检查页面版本和一次操作的有效期，Android 用户空间负责读屏、点击与输入。
+
+[Magisk 安装包](https://github.com/LIghtJUNction/android-mcp/releases/tag/kernel-v1.2.0)仅针对 ARM64、4 KiB 页和 `5.10-android12-9` KMI。请先核对内核标识、页大小和 SHA-256。其他设备不要尝试强制加载。
 
 使用配套版本时，先确认设备已经加载匹配的模块。在主屏打开「插件管理」，点「连接内核模块」并在 Root 管理器中授权 Android MCP。插件的启停、工具范围和参数都在手机上设置。
 
@@ -206,7 +208,7 @@ Core 在加载时传入回调。插件在每次实际读屏、操作或启动之
 
 ## 构建与测试
 
-公开构建只包含 `:app` 模块。示例在 `examples/zip-plugin/`，可单独构建。本机的 `plugins/` 目录由 Git 忽略，公开源码包和普通 Core 构建均不包含私有适配器。
+Gradle 默认仅构建 `:app`。内核构建见 [Android MCP kernel](.github/workflows/android-gki.yml)，通用控制插件在 `extensions/android/`，示例在 `examples/zip-plugin/`。设备上的专用应用适配器仍留在本机。
 
 使用 JDK 21、Gradle 8.10.2、Android SDK 36 和 Build Tools 35.0.0。设置 ANDROID_HOME，另将 JSON_JAR 指向 org.json:json:20250107 的 JAR。
 

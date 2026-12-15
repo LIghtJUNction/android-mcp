@@ -2,9 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ -e .git ]]; then
-    tracked=$(git ls-files -- plugins kernel .github/workflows/android-gki.yml '*.ko' ':(glob)**/McpPlugin.java' ':(glob)**/xposed_init' '*.apk' '*.apk.idsig' '*.aab' '*.jks' '*.p12')
-    if [[ -n $tracked ]] || ! git check-ignore -q --no-index plugins/local-source || ! git check-ignore -q --no-index kernel/local-source; then
-        echo 'Keep local kernel code, plugins, APKs and signing keys out of the public project.' >&2
+    tracked=$(git ls-files -- plugins kernel/build extensions/android/build '*.ko' ':(glob)**/McpPlugin.java' ':(glob)**/xposed_init' '*.apk' '*.apk.idsig' '*.aab' '*.jks' '*.p12')
+    if [[ -n $tracked ]] || ! git check-ignore -q --no-index plugins/local-source \
+            || ! git check-ignore -q --no-index kernel/build/local-source \
+            || git check-ignore -q --no-index kernel/amcp_broker.c; then
+        echo 'Keep private adapters, device data, binaries and signing keys out of the public project.' >&2
         exit 1
     fi
 fi

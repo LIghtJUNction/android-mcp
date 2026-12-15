@@ -1,0 +1,7 @@
+{
+  "group": "android",
+  "package": "io.github.lightjunction.androidmcp.plugin.android",
+  "apiVersion": 1,
+  "versionCode": 1,
+  "versionName": "1.0.0"
+}

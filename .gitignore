@@ -11,7 +11,39 @@ build/
 *.apk.idsig
 *.p12
 
-# Keep local device modules, packaging and private workflows off public remotes.
-/kernel/
-/.github/workflows/android-gki.yml
+# Only the audited sources of the driver and generic controller are public.
 *.ko
+**/__pycache__/
+*.pyc
+/kernel/*
+!/kernel/.gitignore
+!/kernel/README.md
+!/kernel/COPYING
+!/kernel/Makefile
+!/kernel/BUILD.bazel
+!/kernel/amcp_broker.c
+!/kernel/amcp_session.c
+!/kernel/amcp_uapi.h
+!/kernel/amcp_internal.h
+!/kernel/bundle/
+!/kernel/ci/
+!/kernel/magisk/
+!/kernel/tests/
+/kernel/*/*
+!/kernel/bundle/pack.py
+!/kernel/bundle/compare.py
+!/kernel/ci/build-release.sh
+!/kernel/ci/check-release.py
+!/kernel/ci/verify-gki.py
+!/kernel/ci/gki.sha256
+!/kernel/ci/kbuild.sha256
+!/kernel/magisk/bridge.c
+!/kernel/magisk/customize.sh
+!/kernel/magisk/module.prop
+!/kernel/magisk/package.sh
+!/kernel/magisk/pair.sh
+!/kernel/magisk/service.sh
+!/kernel/magisk/skip_mount
+!/kernel/tests/boot.sh
+!/kernel/tests/event-guest.c
+!/kernel/tests/event-vm.sh

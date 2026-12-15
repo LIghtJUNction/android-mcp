@@ -20,8 +20,13 @@ public final class Ui {
     public final boolean dark;
     public final int paper, ink, muted, accent, field, dim, matched, error, ripple, track;
     private final Locale locale;
+    private final android.content.pm.PackageManager packages;
+    private final android.util.LruCache<String,String> names;
 
-    private Ui(String lang, String mode, Locale device, boolean night) {
+    private Ui(String lang, String mode, Locale device, boolean night,
+               android.content.pm.PackageManager packages) {
+        this.packages=packages;
+        names=packages==null?null:new android.util.LruCache<>(32);
         localeChoice = switch (lang) {
             case "zh-Hans", "zh-Hant", "en" -> lang;
             default -> "system";
@@ -58,9 +63,13 @@ public final class Ui {
     }
 
     public static Ui resolve(String saved, Locale device, boolean night) {
+        return resolve(saved,device,night,null);
+    }
+
+    private static Ui resolve(String saved,Locale device,boolean night,android.content.pm.PackageManager packages) {
         int split = saved.indexOf('/');
-        if (split <= 0 || split != saved.lastIndexOf('/')) return new Ui("system","system",device,night);
-        return new Ui(saved.substring(0,split),saved.substring(split+1),device,night);
+        if (split <= 0 || split != saved.lastIndexOf('/')) return new Ui("system","system",device,night,packages);
+        return new Ui(saved.substring(0,split),saved.substring(split+1),device,night,packages);
     }
 
     public static String encode(String lang, String theme) { return lang + "/" + theme; }
@@ -77,7 +86,7 @@ public final class Ui {
     public static Ui preview(Context c,String saved) {
         Configuration config = c.getResources().getConfiguration();
         Locale device = config.getLocales().isEmpty() ? Locale.getDefault() : config.getLocales().get(0);
-        return resolve(saved,device,(config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+        return resolve(saved,device,(config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES,c.getPackageManager());
     }
 
     public void save(Context context) {
@@ -125,9 +134,17 @@ public final class Ui {
     // These values are persisted by older controllers and are also used by the
     // access grant check. Translate only for display, never mutate the wire data.
     public String app(String name) {
-        return switch (name) {
-            default -> name;
-        };
+        if (packages==null || name==null || name.indexOf('.')<=0) return name;
+        String cached=names.get(name);
+        if (cached!=null) return cached;
+        String label=name;
+        try {
+            String text=packages.getApplicationLabel(packages.getApplicationInfo(name,0))
+                    .toString().replace('\n',' ').replace('\r',' ').trim();
+            if (!text.isEmpty()) label=text;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException ignored) { }
+        names.put(name,label);
+        return label;
     }
 
     public String operation(String label) {
