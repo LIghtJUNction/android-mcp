@@ -36,10 +36,10 @@ public final class TabNavigation {
         if(Takeover.epoch()!=epoch || !PluginEnvironment.scope().contains(pkg) || Thread.currentThread().isInterrupted())
             throw new IllegalStateException("授权已变化，请重新识别");
     }
-    private static TabLayout.Bar layout(String component,int id)throws Exception{
+    private static TabLayout.Bar layout(String component,int id,DisplayLayout size)throws Exception{
         try {
             return TabLayout.parse(SurfaceState.run("/system/bin/dumpsys","activity",component),component,id,
-                    Platform.WIDTH,Platform.HEIGHT);
+                    size.width(),size.height());
         }catch(java.io.IOException error){
             String reason=switch(String.valueOf(error.getMessage())){
                 case "multiple_roots","ambiguous_navigation" -> "窗口或底栏不唯一";
@@ -54,13 +54,13 @@ public final class TabNavigation {
         guard(pkg,epoch);
         int window=driver.visualWindow(id);
         String component=SurfaceState.top(id,pkg);
-        TabLayout.Bar bar=layout(component,id);
+        Platform screen=driver.navigationDisplay(id,window);
+        TabLayout.Bar bar=layout(component,id,screen.layout);
         var first=bar.items().get(0);
         int height=first.h()/2;
-        var band=new VisualSearch.Band(0,first.y()+first.h()-height,Platform.WIDTH,height,36);
-        var templates=VisualSearch.templates(label,band);
+        var band=new VisualSearch.Band(0,first.y()+first.h()-height,screen.layout.width(),height);
+        var templates=VisualSearch.templates(label,screen.layout);
         int[][] scores=new int[2][];
-        Platform screen=driver.navigationDisplay(id,window);
         for(int i=0;i<2;i++){
             if(i!=0)Thread.sleep(190);
             guard(pkg,epoch);
@@ -74,7 +74,7 @@ public final class TabNavigation {
             throw new IllegalStateException("未识别到唯一且稳定的底部标签 · "+result.getString("match"));
         JSONArray box=result.getJSONArray("box");
         int index=bar.locate(box.getInt(0),box.getInt(1),box.getInt(2),box.getInt(3));
-        if(!bar.equals(layout(component,id)) || !component.equals(SurfaceState.top(id,pkg)))
+        if(!bar.equals(layout(component,id,screen.layout)) || !component.equals(SurfaceState.top(id,pkg)))
             throw new IllegalStateException("页面已变化，请重新识别");
         driver.navigationDisplay(id,window);
         guard(pkg,epoch);

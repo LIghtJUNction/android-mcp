@@ -233,12 +233,13 @@ public final class FloatingPreview extends Service {
             bounds.inset(metrics.getWindowInsets().getInsetsIgnoringVisibility(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()));
         } else windows.getDefaultDisplay().getRectSize(bounds);
-        int width = Math.min(dp(large ? 236 : 158), Math.min(bounds.width() - dp(24),
-                (bounds.height() - dp(100)) / 2));
+        PreviewSize fit = preview.source.inside(Math.min(dp(large ? 236 : 158),bounds.width() - dp(24)),
+                bounds.height() - dp(100));
+        int width = fit.width();
         if (width < dp(88) || bounds.width() < dp(150)) return false;
         params.width = Math.max(width + dp(12), dp(150));
-        params.height = width * 2 + dp(88);
-        LinearLayout.LayoutParams image = new LinearLayout.LayoutParams(width, width * 2);
+        params.height = fit.height() + dp(88);
+        LinearLayout.LayoutParams image = new LinearLayout.LayoutParams(width, fit.height());
         image.gravity = Gravity.CENTER_HORIZONTAL;
         preview.setLayoutParams(image);
         resizeLabel();

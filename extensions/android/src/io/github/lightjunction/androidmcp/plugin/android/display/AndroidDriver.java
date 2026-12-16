@@ -33,8 +33,6 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-import static io.github.lightjunction.androidmcp.plugin.android.display.Platform.WIDTH;
-import static io.github.lightjunction.androidmcp.plugin.android.display.Platform.HEIGHT;
 
 /** Only the secondary display owned by this process can be an input target. */
 final class AndroidDriver implements Driver.Background {
@@ -108,6 +106,9 @@ final class AndroidDriver implements Driver.Background {
                 .put("independent", independent).put("connected", display != null && display.connected())
                 .put("taskVisible",taskVisible())
                 .put("requestedFps", display == null ? 0 : display.requestedFps)
+                .put("width", display == null ? 0 : display.layout.width())
+                .put("height", display == null ? 0 : display.layout.height())
+                .put("densityDpi", display == null ? 0 : display.layout.densityDpi())
                 .put("running", display != null).put("displayId", display == null ? -1 : display.id())
                 .put("interactive", context.getSystemService(PowerManager.class).isInteractive())
                 .put("locked", context.getSystemService(KeyguardManager.class).isDeviceLocked())
@@ -384,11 +385,11 @@ final class AndroidDriver implements Driver.Background {
     private static String text(CharSequence s) { return s == null ? "" : s.toString(); }
 
     synchronized void navigationTap(int id,int window,int x,int y) throws Exception {
-        if(x<0||x>=WIDTH||y<HEIGHT*7/10||y>=HEIGHT)throw new IllegalArgumentException("无效标签位置");
+        if(display==null || !display.layout.contains(x,y,1,1) || y<display.layout.height()*7/10)throw new IllegalArgumentException("无效标签位置");
         navigationDisplay(id,window);
         List<AccessibilityNodeInfo> current=roots();
         if(current.size()!=1||current.get(0).getWindowId()!=window)throw new IllegalStateException("副屏窗口已变化");
-        latest=new Frame(id,window,WIDTH,HEIGHT,List.of(),source(current));
+        latest=new Frame(id,window,display.layout.width(),display.layout.height(),List.of(),source(current));
         try { gesture(latest,x,y,x,y,48); }
         finally { latest=null; }
     }
@@ -435,7 +436,7 @@ final class AndroidDriver implements Driver.Background {
         if (shown && (edit || !label.isEmpty() || !desc.isEmpty() || n.isClickable())) {
             Rect b = new Rect();
             n.getBoundsInScreen(b);
-            if (b.intersect(0, 0, WIDTH, HEIGHT)) {
+            if (b.intersect(0, 0, display.layout.width(), display.layout.height())) {
                 out.add(new Frame.Node(out.size(), label, desc, action != null && n.isEnabled(), edit,
                         n.isFocused(), b.left, b.top, b.right, b.bottom, n.isSelected(), !n.isEnabled()));
                 handles.add(n);
@@ -479,7 +480,7 @@ final class AndroidDriver implements Driver.Background {
             throw new NoControls(why+counts);
         }
         idle.touch(SystemClock.elapsedRealtime());
-        latest = new Frame(display.id(), roots.get(0).getWindowId(), WIDTH, HEIGHT, nodes, source(roots));
+        latest = new Frame(display.id(), roots.get(0).getWindowId(), display.layout.width(), display.layout.height(), nodes, source(roots));
         return latest;
     }
 
@@ -503,7 +504,7 @@ final class AndroidDriver implements Driver.Background {
                 || !node.text.equals(text(n.getText())) || !node.desc.equals(text(n.getContentDescription())))
             throw new IllegalStateException("控件已变化，请重新读取 screen");
         n.getBoundsInScreen(b);
-        if (!b.intersect(0, 0, WIDTH, HEIGHT) || !b.equals(new Rect(node.left, node.top, node.right, node.bottom)))
+        if (!b.intersect(0, 0, display.layout.width(), display.layout.height()) || !b.equals(new Rect(node.left, node.top, node.right, node.bottom)))
             throw new IllegalStateException("控件位置已变化，请重新读取 screen");
         if (edit && n.isEditable()) return n;
         AccessibilityNodeInfo a = actions.get(node.index);

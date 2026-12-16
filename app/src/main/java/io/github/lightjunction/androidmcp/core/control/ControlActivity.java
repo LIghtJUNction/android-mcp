@@ -250,7 +250,7 @@ public final class ControlActivity extends Activity {
                     conversation.measure(w,MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
                     used += conversation.getMeasuredHeight();
                 }
-                int height = PreviewSize.stageHeight(MeasureSpec.getSize(w),viewportHeight,
+                int height = (live==null ? PreviewSize.DEFAULT : live.source).stage(MeasureSpec.getSize(w),viewportHeight,
                         used,fullscreen ? 0 : dp(132));
                 super.onMeasure(w,MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
                 if (!compact && live != null && live.getParent() == this)
@@ -512,7 +512,7 @@ public final class ControlActivity extends Activity {
     private void picture() {
         if (!local() || live == null || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
         try {
-            if (enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(1,2))
+            if (enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(live.source.width(),live.source.height()))
                     .build())) return;
         } catch (RuntimeException unsupported) { /* OEMs can disable PiP per app. */ }
         Toast.makeText(this,ui.t("系统小窗不可用，请检查画中画权限","系統小窗無法使用，請檢查子母畫面權限",
@@ -623,7 +623,7 @@ public final class ControlActivity extends Activity {
     }
 
     private void measurePreview(int width,int height) {
-        PreviewSize size = PreviewSize.fit(width,height);
+        PreviewSize size = live.source.inside(width,height);
         int w = View.MeasureSpec.makeMeasureSpec(size.width(), View.MeasureSpec.EXACTLY);
         int h = View.MeasureSpec.makeMeasureSpec(size.height(), View.MeasureSpec.EXACTLY);
         live.measure(w,h);

@@ -22,7 +22,7 @@ import java.util.UUID;
 
 /** Platform-only calls required by an Android shell process. No APK or account credentials. */
 final class Platform implements AutoCloseable {
-    static final int WIDTH = 720, HEIGHT = 1440;
+    final DisplayLayout layout;
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_* on API 35/36. Display.FLAG_* uses different bits.
     private static final int DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
     private static final int REQUEST = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
@@ -38,14 +38,14 @@ final class Platform implements AutoCloseable {
     private final Method getDisplay = InputEvent.class.getMethod("getDisplayId");
     private ImageReader sink;
 
-    private static ImageReader idleSurface() {
+    private ImageReader idleSurface() {
         // Offscreen automation reads nodes, never pixels. Allow a native GPU layout.
         // Explicit tab comparisons still use a separate CPU-readable RGBA surface.
         try {
-            return ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.PRIVATE, 2,
+            return ImageReader.newInstance(layout.width(), layout.height(), ImageFormat.PRIVATE, 2,
                     HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
         } catch (IllegalArgumentException | UnsupportedOperationException unsupported) {
-            return ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2);
+            return ImageReader.newInstance(layout.width(), layout.height(), PixelFormat.RGBA_8888, 2);
         }
     }
     private final java.util.concurrent.atomic.AtomicBoolean rendered=new java.util.concurrent.atomic.AtomicBoolean();
@@ -68,6 +68,11 @@ final class Platform implements AutoCloseable {
         if (requestedFps == 0)
             throw new BackgroundTools.Unavailable("skipped_busy", "目标应用已在其他副屏运行");
         try {
+            DisplayManager manager = context.getSystemService(DisplayManager.class);
+            android.graphics.Point pixels = new android.graphics.Point();
+            Display builtIn = manager.getDisplay(Display.DEFAULT_DISPLAY);
+            if (builtIn != null) builtIn.getRealSize(pixels);
+            layout = DisplayLayout.portrait(pixels.x, pixels.y, requestedFps < 24);
             sink = idleSurface();
             sink.setOnImageAvailableListener(reader -> {
                 try (android.media.Image ignored = reader.acquireLatestImage()) {
@@ -79,8 +84,8 @@ final class Platform implements AutoCloseable {
             // dismiss keyguard, change settings or inject a wake event on display 0.
             final int flags = REQUEST | (independent ? 1 << 12 : 0)
                     | (preserveTask ? 0 : DESTROY_CONTENT_ON_REMOVAL);
-            screen = context.getSystemService(DisplayManager.class).createVirtualDisplay(
-                    new VirtualDisplayConfig.Builder("Android MCP " + targetPackage, WIDTH, HEIGHT, 320)
+            screen = manager.createVirtualDisplay(
+                    new VirtualDisplayConfig.Builder("Android MCP " + targetPackage, layout.width(), layout.height(), layout.densityDpi())
                             .setFlags(flags).setRequestedRefreshRate(requestedFps)
                             .setSurface(sink.getSurface()).build());
             int target = id();

@@ -10,12 +10,14 @@ import java.nio.ByteBuffer;
 
 /** An explicit, local, non-actionable comparison on the plugin's own non-secure display. */
 final class VisualSearch {
-    record Band(int left,int top,int width,int height,int font) {}
+    record Band(int left,int top,int width,int height) {}
     record Gray(byte[] data,int w,int h) {}
     record Template(int size,byte[] pixels) {}
-    static Template[] templates(String text,Band b)throws Exception{
-        // The same display can switch density when the activity is relaunched.
-        return new Template[]{glyph(text,b.font()),glyph(text,b.font()==36 ? 22 : 32)};
+    static Template[] templates(String text,DisplayLayout layout)throws Exception{
+        int[] sizes=layout.labelSizes();
+        Template[] result=new Template[sizes.length];
+        for(int i=0;i<sizes.length;i++) result[i]=glyph(text,sizes[i]);
+        return result;
     }
     static Template glyph(String text,int size)throws Exception{
         JSONObject response=io.github.lightjunction.androidmcp.core.control.ControlLink.call("zuse-glyph",
@@ -29,13 +31,14 @@ final class VisualSearch {
         return new Template(size,resize(gray,labels.get(0),text.length()));
     }
 
-    static Gray sample(Image frame,Band b){
-        if(frame.getWidth()!=Platform.WIDTH || frame.getHeight()!=Platform.HEIGHT ||
+    static Gray sample(Image frame,Band b,DisplayLayout layout){
+        if(frame.getWidth()!=layout.width() || frame.getHeight()!=layout.height() ||
+                !layout.contains(b.left(),b.top(),b.width(),b.height()) ||
                 frame.getFormat()!=PixelFormat.RGBA_8888 || frame.getPlanes().length!=1)
             throw new IllegalStateException("frame_format");
         Image.Plane plane=frame.getPlanes()[0];
         int w=b.width(),h=b.height(),stride=plane.getRowStride();
-        if(plane.getPixelStride()!=4 || stride<4*Platform.WIDTH)throw new IllegalStateException("frame_stride");
+        if(plane.getPixelStride()!=4 || stride<4*layout.width())throw new IllegalStateException("frame_stride");
         ByteBuffer buf=plane.getBuffer();
         byte[] result=new byte[w*h], line=new byte[w*4];
         for(int y=0;y<h;y++){
@@ -210,13 +213,13 @@ final class VisualSearch {
     static Gray read(Platform p,int display,Band b)throws Exception {
         synchronized(p) {
             if(!p.valid() || p.id()!=display)throw new IllegalStateException("view_changed");
-            try(ImageReader reader=ImageReader.newInstance(Platform.WIDTH,Platform.HEIGHT,PixelFormat.RGBA_8888,2)){
+            try(ImageReader reader=ImageReader.newInstance(p.layout.width(),p.layout.height(),PixelFormat.RGBA_8888,2)){
                 p.surface(reader.getSurface());
                 try {
                     long end=SystemClock.elapsedRealtime()+1250;
                     while(SystemClock.elapsedRealtime()<end) {
                         try(Image frame=reader.acquireLatestImage()){
-                            if(frame!=null)return sample(frame,b);
+                            if(frame!=null)return sample(frame,b,p.layout);
                         }
                         Thread.sleep(32);
                     }
