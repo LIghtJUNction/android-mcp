@@ -122,16 +122,19 @@ public final class KernelBundleTest {
                 throw new AssertionError("non-actionable page reached a mutation");
             }
             return switch (read[0]++) {
-                case 0, 4 -> new JSONObject().put("revision","a");
+                case 0, 7 -> new JSONObject().put("revision","a");
                 case 1 -> new JSONObject().put("pageState","no_controls").put("revision","a");
                 case 2 -> new JSONObject().put("pageState","waiting_for_window");
+                case 3 -> new JSONObject().put("pageState","waiting_for_results").put("revision","a");
+                case 4 -> new JSONObject().put("pageState","ambiguous").put("revision","a");
+                case 5 -> new JSONObject().put("pageState","unstable").put("ready",true).put("revision","a");
                 default -> new JSONObject().put("ready",false).put("revision","a");
             };
         };
         var gate=new KernelControl(budget,handler,transport,"sample/1");
         var args=new JSONObject().put("package","com.example.app");
         String oldTicket=gate.invoke("screen",args).getString("revision");
-        for (int i=0;i<3;i++) {
+        for (int i=0;i<6;i++) {
             now[0]+=3000;
             JSONObject page=gate.invoke("screen",args);
             check(!transport.armed && !page.has("revision"));
@@ -146,7 +149,25 @@ public final class KernelBundleTest {
         check("READY".equals(recovered.getString("navigationState")));
     }
 
+    private static void stableReads() throws Exception {
+        String[] frames={null,"a",null,"a","a"};
+        check("a".equals(StableRead.pair(5, i -> frames[i])));
+        check(StableRead.pair(4, i -> frames[i]) == null);
+        check(StableRead.pair(2, i -> null) == null);
+        rejects(() -> StableRead.pair(4, i -> i==0 ? "a" : "b"));
+        rejects(() -> StableRead.pair(3, i -> { throw new IllegalStateException("ambiguous"); }));
+        rejects(() -> StableRead.pair(7, i -> "a"));
+        Thread.currentThread().interrupt();
+        try {
+            StableRead.pair(2, i -> { throw new AssertionError("sample after interruption"); });
+            throw new AssertionError("interruption ignored");
+        } catch (InterruptedException expected) {
+            Thread.interrupted();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        stableReads();
         Path temp=Files.createTempDirectory("amcp-test");
         try {
             bundle(temp.resolve("fake.apk"));

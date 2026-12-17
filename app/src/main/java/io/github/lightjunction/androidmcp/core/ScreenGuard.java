@@ -34,6 +34,15 @@ final class ScreenGuard implements Router.Call {
         } finally { busy.set(false); }
     }
 
+    // A stale adapter revision must not override a negative observation.
+    static boolean unavailable(JSONObject page) {
+        if (page.has("ready") && !Boolean.TRUE.equals(page.opt("ready"))) return true;
+        return switch (page.optString("pageState")) {
+            case "no_controls", "waiting_for_window", "waiting_for_results", "unstable", "ambiguous" -> true;
+            default -> false;
+        };
+    }
+
     private JSONObject run(String name, JSONObject args) throws Exception {
         String target = args.optString("package", "");
         // Legacy APKs have no trusted per-operation target declaration. Use their installed
@@ -44,8 +53,10 @@ final class ScreenGuard implements Router.Call {
             page = null;
             long at = budget.take(app, READ, -1);
             JSONObject result = delegate.invoke(name, args);
-            if (!(result.opt("revision") instanceof String id) || id.isBlank())
+            if (unavailable(result) || !(result.opt("revision") instanceof String id) || id.isBlank()) {
+                result.remove("revision");
                 return result.put("navigationState", "NEED_READ");
+            }
             String ticket = UUID.randomUUID().toString().replace("-", "");
             page = new Page(app, target, result.optInt("displayId", 0), epoch, at, id, ticket);
             return new JSONObject(result.toString()).put("revision", ticket).put("navigationState", "READY");

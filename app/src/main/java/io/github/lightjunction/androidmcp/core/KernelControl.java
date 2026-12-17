@@ -71,12 +71,10 @@ final class KernelControl implements Router.Call {
                 long at = budget.take(pkg,ActionBudget.Kind.READ,-1);
                 exchange(SCREEN,scope,at,null,null);
                 JSONObject page = android.invoke(name,args);
-                String state = page.optString("pageState");
                 // A visible window is not necessarily an actionable page. Keep a
                 // negative read result intact, but never forward even a stale
                 // adapter revision to the kernel as a page presentation.
-                if (Boolean.FALSE.equals(page.opt("ready")) || "no_controls".equals(state)
-                        || "waiting_for_window".equals(state)) {
+                if (ScreenGuard.unavailable(page)) {
                     page.remove("revision");
                     return page.put("navigationState","NEED_READ").put("backend","lkm");
                 }

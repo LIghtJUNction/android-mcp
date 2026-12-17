@@ -82,6 +82,27 @@ public final class NavigationFailureTest {
         args.put("revision", page.getString("revision"));
         now[0] += 45_000;
         failure(call(rpc, "test_back", args), "STALE_REVISION");
+
+        JSONObject observed = new JSONObject();
+        ScreenGuard pending = new ScreenGuard(budget, (name, request) -> {
+            if (!name.equals("screen")) throw new AssertionError("unexpected action");
+            return new JSONObject(observed.toString()).put("revision", "stale");
+        }, null, Set.of());
+        for (String state : new String[]{"waiting_for_window","waiting_for_results","unstable","ambiguous","no_controls"}) {
+            now[0] += 3000;
+            observed.remove("pageState");
+            String old = pending.invoke("screen", args).getString("revision");
+            now[0] += 3000;
+            observed.put("pageState",state);
+            JSONObject negative = pending.invoke("screen", args);
+            if (negative.has("revision") || !"NEED_READ".equals(negative.getString("navigationState")))
+                throw new AssertionError(negative);
+            try {
+                pending.invoke("back", args.put("revision", old));
+                throw new AssertionError("previous ticket reused");
+            } catch (NavigationFailure expected) {}
+        }
+        if (!ScreenGuard.unavailable(new JSONObject().put("ready",false))) throw new AssertionError();
     }
 
     public static void main(String[] args) throws Exception {
